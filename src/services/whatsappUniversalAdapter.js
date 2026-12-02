@@ -488,38 +488,106 @@ async function enviarListaUniversal(to, { title = '', description = '', buttonTe
 
 async function baixarMidiaWAPI(mediaObj, tipo = 'audio') {
   if (!mediaObj || !mediaObj.mediaKey || !WAPI_INSTANCE_ID || !WAPI_TOKEN) return null;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const tiposTentativa = tipo === 'sticker' ? ['sticker', 'image'] : [tipo];
 
+  for (const tipoAtual of tiposTentativa) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const url = `${WAPI_BASE_URL}/message/download-media?instanceId=${WAPI_INSTANCE_ID}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${WAPI_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          mediaKey: mediaObj.mediaKey,
+          directPath: mediaObj.directPath,
+          url: mediaObj.URL || mediaObj.url,
+          mimetype: mediaObj.mimetype || (tipo === 'audio' ? 'audio/ogg; codecs=opus' : (tipo === 'sticker' ? 'image/webp' : 'image/jpeg')),
+          type: tipoAtual,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (!data.fileLink) continue;
+
+      const mediaRes = await fetch(data.fileLink, { signal: controller.signal });
+      if (!mediaRes.ok) continue;
+      const arrayBuffer = await mediaRes.arrayBuffer();
+      return Buffer.from(arrayBuffer).toString('base64');
+    } catch (err) {
+      console.warn(`[WAPI Media] Falha ao baixar ${tipoAtual}:`, err.message);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  return null;
+}
+
+/**
+ * Consulta W-API (/contacts/phone-exists) para validar se um número possui WhatsApp e obter seu @lid real.
+ */
+async function verificarTelefoneWAPI(phoneNumber) {
+  const digits = String(phoneNumber || '').replace(/\D/g, '');
+  if (digits.length < 10 || GATEWAY_TYPE !== 'WAPI' || !WAPI_INSTANCE_ID || !WAPI_TOKEN) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4500);
   try {
-    const url = `${WAPI_BASE_URL}/message/download-media?instanceId=${WAPI_INSTANCE_ID}`;
+    const url = `${WAPI_BASE_URL}/contacts/phone-exists?instanceId=${encodeURIComponent(WAPI_INSTANCE_ID)}&phoneNumber=${encodeURIComponent(digits)}`;
     const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${WAPI_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        mediaKey: mediaObj.mediaKey,
-        directPath: mediaObj.directPath,
-        url: mediaObj.URL || mediaObj.url,
-        mimetype: mediaObj.mimetype || (tipo === 'audio' ? 'audio/ogg; codecs=opus' : 'image/jpeg'),
-        type: tipo,
-      }),
+      method: 'GET',
+      headers: { Authorization: `Bearer ${WAPI_TOKEN}` },
       signal: controller.signal,
     });
-
     if (!res.ok) return null;
     const data = await res.json();
-    if (!data.fileLink) return null;
-
-    const mediaRes = await fetch(data.fileLink, { signal: controller.signal });
-    if (!mediaRes.ok) return null;
-    const arrayBuffer = await mediaRes.arrayBuffer();
-    return Buffer.from(arrayBuffer).toString('base64');
-  } catch (err) {
-    console.warn(`[WAPI Media] Falha ao baixar ${tipo}:`, err.message);
+    if (data && data.exists) {
+      return {
+        exists: true,
+        phoneNumber: String(data.phoneNumber || digits).replace(/\D/g, '') || digits,
+        lid: data.lid ? String(data.lid).trim() : null,
+      };
+    }
+    return { exists: false, lid: null, phoneNumber: digits };
+  } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Lista página de contatos da agenda WhatsApp na W-API (/contacts/fetch-contacts).
+ */
+async function listarContatosWAPI(page = 1, perPage = 500) {
+  if (GATEWAY_TYPE !== 'WAPI' || !WAPI_INSTANCE_ID || !WAPI_TOKEN) {
+    return { contacts: [], totalPages: 0 };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const url = `${WAPI_BASE_URL}/contacts/fetch-contacts?instanceId=${encodeURIComponent(WAPI_INSTANCE_ID)}&page=${page}&perPage=${perPage}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${WAPI_TOKEN}` },
+      signal: controller.signal,
+    });
+    if (!res.ok) return { contacts: [], totalPages: 0 };
+    const data = await res.json();
+    return {
+      contacts: Array.isArray(data?.contacts) ? data.contacts : [],
+      totalPages: Number(data?.totalPages || 1),
+    };
+  } catch {
+    return { contacts: [], totalPages: 0 };
   } finally {
     clearTimeout(timeout);
   }
@@ -682,15 +750,47 @@ async function normalizarPayloadWebhook(reqBody) {
     const fromMe = Boolean(reqBody.fromMe || reqBody.key?.fromMe || reqBody.data?.key?.fromMe);
     const lojaNum = String(reqBody.connectedPhone || '').replace(/[^0-9]/g, '');
 
-    const senderPhone = String(reqBody.sender?.phone || reqBody.senderPhone || reqBody.phone || '').trim();
-    const senderLid = String(reqBody.senderLid || reqBody.sender?.lid || '').trim();
+    const rawSenderId = String(reqBody.sender?.id || '').trim();
+    const candidatosTel = [
+      reqBody.sender?.phone,
+      !/@lid/i.test(rawSenderId) ? rawSenderId : '',
+      reqBody.sender?.pn,
+      reqBody.sender?.senderPn,
+      reqBody.chat?.phone,
+      reqBody.chat?.pn,
+      reqBody.senderPhone,
+      reqBody.phone,
+      reqBody.key?.senderPn,
+      reqBody.key?.remoteJidAlt,
+      reqBody.data?.key?.senderPn,
+      reqBody.data?.key?.remoteJidAlt,
+    ];
+    let senderPhone = '';
+    for (const cand of candidatosTel) {
+      const s = String(cand || '').trim();
+      if (!s || /@lid|@g\.us|lid:/i.test(s)) continue;
+      const dig = s.replace(/@s\.whatsapp\.net|@c\.us/gi, '').replace(/[^0-9]/g, '');
+      if (dig.length >= 10 && dig.length <= 13 && (!fromMe || dig !== lojaNum)) {
+        senderPhone = dig;
+        break;
+      }
+    }
+
+    const candidatosLid = [
+      reqBody.sender?.senderLid,
+      reqBody.senderLid,
+      reqBody.sender?.lid,
+      /@lid/i.test(rawSenderId) ? rawSenderId : '',
+      /@lid/i.test(rawChatId) ? rawChatId : '',
+    ];
+    const senderLid = String(candidatosLid.find((x) => Boolean(x && String(x).trim())) || '').trim();
 
     let rawTarget = fromMe
-      ? (reqBody.chat?.id || reqBody.data?.key?.remoteJid || reqBody.chatId || reqBody.phone || '')
-      : (reqBody.chat?.id || reqBody.sender?.phone || reqBody.sender?.id || reqBody.senderLid || reqBody.phone || '');
+      ? (reqBody.chat?.id || reqBody.data?.key?.remoteJid || reqBody.chatId || senderPhone || reqBody.phone || '')
+      : (reqBody.chat?.id || senderPhone || reqBody.sender?.id || senderLid || reqBody.phone || '');
 
     if (lojaNum && String(rawTarget).replace(/[^0-9]/g, '') === lojaNum) {
-      rawTarget = reqBody.chat?.id || reqBody.sender?.id || reqBody.senderLid || rawTarget;
+      rawTarget = reqBody.chat?.id || reqBody.sender?.id || senderLid || rawTarget;
     }
 
     const replyTarget = formatarDestinoGateway(rawTarget);
@@ -704,6 +804,13 @@ async function normalizarPayloadWebhook(reqBody) {
     const editInfo = extrairEnvelopeEditado(rawMsg, reqBody);
     const msgContent = editInfo.innerMessage || rawMsg;
     const imageObj = msgContent.imageMessage || rawMsg.imageMessage || reqBody.data?.message?.imageMessage || null;
+    const stickerObj =
+      msgContent.stickerMessage ||
+      msgContent.message?.stickerMessage ||
+      rawMsg.stickerMessage ||
+      rawMsg.message?.stickerMessage ||
+      reqBody.data?.message?.stickerMessage ||
+      null;
     const audioObj =
       msgContent.audioMessage ||
       msgContent.pttMessage ||
@@ -716,6 +823,10 @@ async function normalizarPayloadWebhook(reqBody) {
 
     const isAudio = Boolean(audioObj || reqBody.isAudio || ['audio', 'ptt'].includes(reqBody.type));
     const isImage = Boolean(imageObj || reqBody.isImage || reqBody.type === 'image');
+    const isSticker = Boolean(stickerObj || reqBody.isSticker || reqBody.type === 'sticker' || reqBody.messageType === 'stickerMessage');
+    const stickerSha256 = String(stickerObj?.fileSha256 || reqBody.fileSha256 || '').trim() || null;
+    const stickerMimeType = String(stickerObj?.mimetype || 'image/webp').trim();
+    const stickerAccessibilityLabel = String(stickerObj?.accessibilityLabel || reqBody.accessibilityLabel || '').trim();
 
     let base64Image = imageObj?.base64 || null;
     // Baixa imagem de cliente para OCR/lista de compras, fotos de comando com # ou fotos da loja
@@ -755,17 +866,23 @@ async function normalizarPayloadWebhook(reqBody) {
         text,
         isAudio,
         isImage,
+        isSticker,
+        stickerObj,
+        stickerSha256,
+        stickerMimeType,
+        stickerAccessibilityLabel,
+        base64Sticker: stickerObj?.base64 || null,
         base64Audio,
         base64Image,
       };
     }
 
-    if (!pushName && replyTarget && !replyTarget.includes('@lid')) {
-      const dadosContato = await obterDadosContato(replyTarget);
+    if (!pushName && (senderPhone || (replyTarget && !replyTarget.includes('@lid')))) {
+      const dadosContato = await obterDadosContato(senderPhone || replyTarget);
       pushName = dadosContato?.name || dadosContato?.pushName || '';
     }
 
-    if (!text && !base64Audio && !isImage) return null;
+    if (!text && !base64Audio && !isImage && !isSticker) return null;
 
     return {
       origem: 'WAPI',
@@ -784,6 +901,12 @@ async function normalizarPayloadWebhook(reqBody) {
       text,
       isAudio,
       isImage,
+      isSticker,
+      stickerObj,
+      stickerSha256,
+      stickerMimeType,
+      stickerAccessibilityLabel,
+      base64Sticker: stickerObj?.base64 || null,
       base64Audio,
       base64Image,
     };
@@ -808,6 +931,8 @@ async function normalizarPayloadWebhook(reqBody) {
     const text = extrairTextoDePayload(msgContentEvo, reqBody, msgContentEvo?.imageMessage);
     if (reqBody.event === 'messages.update' && !text && !editInfoEvo.isEdited) return null;
 
+    const stickerObjEvo = msgContentEvo?.stickerMessage || null;
+    const isStickerEvo = Boolean(msgData.messageType === 'stickerMessage' || stickerObjEvo || reqBody.type === 'sticker');
     const isImage = Boolean(msgData.messageType === 'imageMessage' || reqBody.type === 'image');
     const base64Image = msgContentEvo?.base64 || null;
     const isAudio = Boolean(
@@ -818,6 +943,8 @@ async function normalizarPayloadWebhook(reqBody) {
     );
     const base64Audio = msgContentEvo?.base64 || reqBody.base64 || reqBody.audioBase64 || null;
     const pushName = msgData.pushName || reqBody.pushName || reqBody.senderName || '';
+    const senderAltEvo = String(msgData.key?.senderPn || msgData.key?.remoteJidAlt || '').replace(/@s\.whatsapp\.net/gi, '').replace(/[^0-9]/g, '');
+    const senderLidEvo = /@lid/i.test(remoteJid) ? remoteJid : '';
 
     if (fromMe) {
       return {
@@ -831,18 +958,24 @@ async function normalizarPayloadWebhook(reqBody) {
         replyTarget,
         sessionKey,
         rawChatId: remoteJid,
-        senderPhone: '',
-        senderLid: '',
+        senderPhone: senderAltEvo,
+        senderLid: senderLidEvo,
         pushName,
         text,
         isAudio,
         isImage,
+        isSticker: isStickerEvo,
+        stickerObj: stickerObjEvo,
+        stickerSha256: stickerObjEvo?.fileSha256 || null,
+        stickerMimeType: stickerObjEvo?.mimetype || 'image/webp',
+        stickerAccessibilityLabel: stickerObjEvo?.accessibilityLabel || '',
+        base64Sticker: msgContentEvo?.base64 || stickerObjEvo?.base64 || null,
         base64Audio,
         base64Image,
       };
     }
 
-    if (!text && !base64Audio && !isImage) return null;
+    if (!text && !base64Audio && !isImage && !isStickerEvo) return null;
 
     return {
       origem: 'EVOLUTION',
@@ -855,12 +988,18 @@ async function normalizarPayloadWebhook(reqBody) {
       replyTarget,
       sessionKey,
       rawChatId: remoteJid,
-      senderPhone: '',
-      senderLid: '',
+      senderPhone: senderAltEvo,
+      senderLid: senderLidEvo,
       pushName,
       text,
       isAudio,
       isImage,
+      isSticker: isStickerEvo,
+      stickerObj: stickerObjEvo,
+      stickerSha256: stickerObjEvo?.fileSha256 || null,
+      stickerMimeType: stickerObjEvo?.mimetype || 'image/webp',
+      stickerAccessibilityLabel: stickerObjEvo?.accessibilityLabel || '',
+      base64Sticker: msgContentEvo?.base64 || stickerObjEvo?.base64 || null,
       base64Audio,
       base64Image,
     };
@@ -964,6 +1103,8 @@ module.exports = {
   enviarPixUniversal,
   normalizarPayloadWebhook,
   baixarMidiaWAPI,
+  verificarTelefoneWAPI,
+  listarContatosWAPI,
   formatarDestinoGateway,
   extrairChaveSessao,
 };

@@ -176,8 +176,64 @@ async function lerListaComprasImagem(imageUrl) {
   return '';
 }
 
+async function verificarFigurinhaPedidoConfirmado(base64Sticker, mimeType = 'image/webp') {
+  if (!base64Sticker) return false;
+  const chaves = Array.from(new Set([
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_FALLBACK,
+    process.env.GOOGLE_API_KEY,
+  ].filter((k) => Boolean(k && String(k).trim()))));
+  if (!chaves.length) return false;
+
+  const cleanBase64 = String(base64Sticker).replace(/^data:image\/[a-z0-9+.-]+;base64,/i, '');
+  const cleanMime = String(mimeType || 'image/webp').split(';')[0].trim() || 'image/webp';
+  const modelos = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'];
+  const prompt =
+    'Analise esta figurinha/imagem de WhatsApp. Ela é a figurinha de confirmação de pedido da loja "Açougue e Mercearia Coisas da Roça" / "ACR" contendo o texto "Pedido Confirmado" (ou equivalente inequívoco de pedido confirmado)? Responda ESTRITAMENTE JSON: {"ehFigurinhaPedidoConfirmado": boolean, "texto": "..."}';
+
+  for (const apiKey of chaves) {
+    for (const mod of modelos) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      try {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${apiKey}`;
+        const r = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType: cleanMime, data: cleanBase64 } },
+                { text: prompt },
+              ],
+            }],
+            generationConfig: {
+              temperature: 0.0,
+              responseMimeType: 'application/json',
+              maxOutputTokens: 150,
+            },
+          }),
+          signal: controller.signal,
+        });
+        if (!r.ok) continue;
+        const data = await r.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (!raw) continue;
+        const parsed = JSON.parse(raw.replace(/```json/gi, '').replace(/```/g, '').trim());
+        return Boolean(parsed?.ehFigurinhaPedidoConfirmado);
+      } catch (_) {
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+  }
+  return false;
+}
+
 module.exports = {
   processarAudioComGemini,
   lerListaComprasImagem,
+  verificarFigurinhaPedidoConfirmado,
   dicionario,
 };

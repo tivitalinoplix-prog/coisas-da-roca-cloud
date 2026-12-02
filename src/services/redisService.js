@@ -902,6 +902,42 @@ async function obterTelefonePorLid(lidKey) {
   return memLidMap.get(key) || null;
 }
 
+const memStickerConfirmacaoHashes = new Set();
+
+async function salvarHashFigurinhaConfirmacao(sha256) {
+  const hashLimpo = String(sha256 || '').trim();
+  if (!hashLimpo) return false;
+  memStickerConfirmacaoHashes.add(hashLimpo);
+
+  if (isRedisConectado()) {
+    try {
+      await redisClient.sadd('stickers:pedido_confirmado_sha256', hashLimpo);
+    } catch (err) {
+      console.warn('[Redis] Erro ao salvar hash de figurinha:', err.message);
+    }
+  }
+  return true;
+}
+
+async function isHashFigurinhaConfirmacao(sha256) {
+  const hashLimpo = String(sha256 || '').trim();
+  if (!hashLimpo) return false;
+  if (memStickerConfirmacaoHashes.has(hashLimpo)) return true;
+
+  if (isRedisConectado()) {
+    try {
+      const existe = await redisClient.sismember('stickers:pedido_confirmado_sha256', hashLimpo);
+      if (existe) {
+        memStickerConfirmacaoHashes.add(hashLimpo);
+        return true;
+      }
+    } catch (err) {
+      console.warn('[Redis] Erro ao consultar hash de figurinha:', err.message);
+    }
+  }
+  return false;
+}
+
 let memPausaGlobal = true; // Padrão de segurança: inicia pausado até liberação explícita
 
 async function definirPausaGlobal(pausado) {
@@ -980,5 +1016,7 @@ module.exports = {
   buscarPedidoAguardandoPesagem,
   salvarMapeamentoLid,
   obterTelefonePorLid,
+  salvarHashFigurinhaConfirmacao,
+  isHashFigurinhaConfirmacao,
   isNumeroTestador,
 };

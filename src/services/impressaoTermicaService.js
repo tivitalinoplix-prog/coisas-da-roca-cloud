@@ -119,6 +119,24 @@ function isItemPesavelKg(item = {}) {
   return true;
 }
 
+function formatarTelefoneContato(telStr = '') {
+  const s = String(telStr || '').trim();
+  if (!s || s.startsWith('lid:') || s.includes('@lid')) {
+    return 'WhatsApp Loja';
+  }
+  let dig = s.replace(/\D/g, '');
+  if ((dig.length === 12 || dig.length === 13) && dig.startsWith('55')) {
+    dig = dig.slice(2);
+  }
+  if (dig.length === 11) {
+    return `(${dig.slice(0, 2)}) ${dig.slice(2, 7)}-${dig.slice(7)}`;
+  }
+  if (dig.length === 10) {
+    return `(${dig.slice(0, 2)}) ${dig.slice(2, 6)}-${dig.slice(6)}`;
+  }
+  return dig || s;
+}
+
 function montarComandaEscPos(pedido) {
   let escpos = '';
   const appendTexto = (txt, align = 'LEFT', bold = false, size = 'NORMAL', preserveIndent = false) => {
@@ -159,11 +177,8 @@ function montarComandaEscPos(pedido) {
   appendTexto(`DATA   : ${dataHora}`, 'LEFT', false, 'NORMAL');
   appendQuebrado(`CLIENTE: ${pedido.clienteNome}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   if (pedido.clienteTelefone) {
-    const telStr = String(pedido.clienteTelefone).trim();
-    const contatoExibicao = (telStr.startsWith('lid:') || telStr.includes('@lid'))
-      ? 'WhatsApp Loja'
-      : telStr;
-    appendTexto(`CONTATO: ${contatoExibicao}`, 'LEFT', false, 'NORMAL');
+    const contatoExibicao = formatarTelefoneContato(pedido.clienteTelefone);
+    appendTexto(`CONTATO: ${contatoExibicao}`, 'LEFT', true, 'NORMAL');
   }
   appendQuebrado(`ENTREGA: ${pedido.enderecoEntrega || 'Retirada no Balcao'}`, 'LEFT', true, 'NORMAL', '         ');
   appendQuebrado(`PGTO   : ${pedido.formaPagamento || 'A combinar'}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
