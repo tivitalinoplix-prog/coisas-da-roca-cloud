@@ -10,6 +10,7 @@ const {
   extrairListaComprasClienteVision,
   extrairPedidoEstruturadoEscutadora,
   formatarResumoPedidoWhatsApp,
+  isConfirmacaoNaturalCliente,
 } = require('./services/atendimentoReceptivoService');
 const redisService = require('./services/redisService');
 const visaoComandosService = require('./services/visaoComandosService');
@@ -163,7 +164,7 @@ function isUsuarioAutorizadoComando(normalizado, chaveCanonica = '', telefoneRea
 }
 
 /**
- * Detecta se a atendente humana enviou o Gatilho Natural de Impressão ("Pedido confirmado!", "Pedido anotado!")
+ * Detecta se a atendente humana enviou o Gatilho Natural de Impressão ("Pedido confirmado!", "Pedido anotado!", "Confirmado!")
  * com trava de idempotência de 3 minutos para nunca duplicar cupom na Bematech.
  */
 function isGatilhoNaturalImpressaoHumana(texto = '', chaveSessao = '', opcoes = {}) {
@@ -171,7 +172,9 @@ function isGatilhoNaturalImpressaoHumana(texto = '', chaveSessao = '', opcoes = 
   if (!t) return false;
   const pareceResumoComConfirmacao = /resumo do pedido/i.test(t);
   if (t.length > (pareceResumoComConfirmacao ? 2500 : 280)) return false;
-  const bateuFrase = /\b(pedido\s+confirmado|otimo,?\s*pedido\s+confirmado|ótimo,?\s*pedido\s+confirmado|pedido\s+anotado)\b/i.test(t);
+  const bateuFrase =
+    /\b(pedido\s+confirmado|otimo,?\s*pedido\s+confirmado|ótimo,?\s*pedido\s+confirmado|pedido\s+anotado|pode\s+imprimir|imprimir\s+(?:pedido|comanda|etiqueta))\b/i.test(t) ||
+    /^(?:sim,?\s*)?confirmad[oa][!.\s]*$/i.test(t);
   if (!bateuFrase) return false;
 
   const isEdited = Boolean(opcoes?.isEdited);
@@ -1176,6 +1179,47 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       });
     }
 
+    // 8.5 Confirmação natural do cliente após #resumo (se houver prévia pendente no Redis -> imprime automaticamente sem precisar de #etiqueta)
+    const previaPendenteCliente = typeof redisService.obterPreviaResumoPendente === 'function'
+      ? await redisService.obterPreviaResumoPendente(chaveCanonica).catch(() => null)
+      : null;
+    if (
+      previaPendenteCliente &&
+      Array.isArray(previaPendenteCliente.itens) &&
+      previaPendenteCliente.itens.length > 0 &&
+      typeof isConfirmacaoNaturalCliente === 'function' &&
+      isConfirmacaoNaturalCliente(textoFinal)
+    ) {
+      const ultimaConf = cacheImpressoesHumanas.get(`cli:${chaveCanonica}`) || 0;
+      if (Date.now() - ultimaConf > 3 * 60 * 1000) {
+        cacheImpressoesHumanas.set(`cli:${chaveCanonica}`, Date.now());
+        try {
+          await executarImpressaoEscutadora({
+            chaveAlvo: chaveCanonica,
+            telAlvo: telefoneReal || chaveCanonica,
+            destinoEnvio,
+            normalizado,
+            prefixoPedidoId: 'CLI',
+            pedidoExtraidoPronto: previaPendenteCliente,
+          });
+          console.log(`[app] 🖨️ Confirmação natural do cliente imprimiu comanda para ${chaveCanonica}.`);
+        } catch (eCliImp) {
+          console.error('[app] Erro ao imprimir após confirmação do cliente:', eCliImp.message);
+        }
+        if (supabaseService && typeof supabaseService.registrarConversa === 'function') {
+          supabaseService.registrarConversa({
+            clienteTelefone: telefoneReal || chaveCanonica,
+            nomeCliente: normalizado.pushName || null,
+            mensagemCliente: textoFinal,
+            tipoMensagem: normalizado.isAudio ? 'audio' : 'texto',
+            respostaIA: '[ESCUTADORA_CONFIRMACAO_CLIENTE]',
+            tempoRespostaMs: 0,
+          }).catch(() => {});
+        }
+        return;
+      }
+    }
+
     // 9. Verifica se ainda precisa enviar o 1º cumprimento em 24h (caso contrário, fica 100% silencioso)
     const emPausaChat = await redisService.estaEmPausa(chaveCanonica);
     const jaCumprimentou = typeof redisService.verificarGreeting === 'function'
@@ -1228,12 +1272,51 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
   }
 });
 
+const pollersImpressaoAtivos = new Map();
+
+function registrarPollerImpressao(req) {
+  const ipRaw = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'desconhecido';
+  const ip = String(ipRaw).split(',')[0].trim();
+  const host = String(req.headers['x-worker-host'] || 'LEGADO_SEM_HOST').trim();
+  const printer = String(req.headers['x-worker-printer'] || 'NAO_INFORMADA').trim();
+  const pid = String(req.headers['x-worker-pid'] || '-').trim();
+  const version = String(req.headers['x-worker-version'] || '1.0').trim();
+  const ua = String(req.headers['user-agent'] || '').slice(0, 60);
+  const chave = `${ip}|${host}|${pid}`;
+  pollersImpressaoAtivos.set(chave, {
+    ip,
+    host,
+    printer,
+    pid,
+    version,
+    ua,
+    ultimoPollAt: new Date().toISOString(),
+    ultimoPollMs: Date.now(),
+  });
+  return { ip, host, printer, pid, version };
+}
+
+app.get('/api/impressao/pollers', autenticarWorkerInterno, (req, res) => {
+  const agora = Date.now();
+  const ativos = [];
+  for (const [k, info] of pollersImpressaoAtivos.entries()) {
+    if (agora - info.ultimoPollMs <= 2 * 60 * 1000) {
+      ativos.push(info);
+    } else {
+      pollersImpressaoAtivos.delete(k);
+    }
+  }
+  ativos.sort((a, b) => b.ultimoPollMs - a.ultimoPollMs);
+  res.json({ total: ativos.length, pollers: ativos });
+});
+
 app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
   try {
+    const metaWorker = registrarPollerImpressao(req);
     if (impressaoTermicaService && typeof impressaoTermicaService.buscarProximoPedidoFila === 'function') {
       const job = await impressaoTermicaService.buscarProximoPedidoFila();
       if (job) {
-        console.log(`[Impressao Proximo] Job ${job.id} (#${job.pedido_id}) entregue ao worker.`);
+        console.log(`[Impressao Proximo] Job ${job.id} (#${job.pedido_id}) entregue -> host=${metaWorker.host} ip=${metaWorker.ip} printer=${metaWorker.printer} v=${metaWorker.version}`);
       }
       return res.json({ job });
     }
@@ -1265,7 +1348,9 @@ app.get('/api/impressao/fila', autenticarWorkerInterno, async (req, res) => {
 
 app.post('/api/impressao/status', autenticarWorkerInterno, async (req, res) => {
   const { id, status, erro, adiadoPorPdv } = req.body || {};
-  console.log(`[Impressao Status] id=${id} status=${status} erro=${erro || '-'}`);
+  const host = String(req.headers['x-worker-host'] || 'LEGADO_SEM_HOST').trim();
+  const printer = String(req.headers['x-worker-printer'] || 'NAO_INFORMADA').trim();
+  console.log(`[Impressao Status] id=${id} status=${status} host=${host} printer=${printer} erro=${erro || '-'}`);
   try {
     if (impressaoTermicaService) {
       if (status === 'IMPRESSO' && typeof impressaoTermicaService.confirmarImpressaoJob === 'function') {

@@ -247,10 +247,20 @@ function Testar-CaixaOcupado {
 # -----------------------------------------------------------------------------
 $script:UrlCentralAtiva = $ServerUrl
 
+function Obter-HeadersWorker {
+    return @{
+        'x-api-key' = $ApiKey
+        'x-worker-host' = $env:COMPUTERNAME
+        'x-worker-printer' = $(if ($PrinterName) { $PrinterName } else { 'NONE' })
+        'x-worker-pid' = "$PID"
+        'x-worker-version' = '3.2'
+    }
+}
+
 function Obter-ProximoJob {
     try {
         $url = "$script:UrlCentralAtiva/api/impressao/proximo"
-        $headers = @{ 'x-api-key' = $ApiKey }
+        $headers = Obter-HeadersWorker
         $resposta = Invoke-RestMethod -Uri $url -Headers $headers -Method Get -TimeoutSec 5 -ErrorAction Stop
         if ($resposta -and $resposta.job) {
             return $resposta.job
@@ -276,7 +286,7 @@ function Atualizar-StatusJob {
 
     try {
         $url = "$script:UrlCentralAtiva/api/impressao/status"
-        $headers = @{ 'x-api-key' = $ApiKey }
+        $headers = Obter-HeadersWorker
         Invoke-RestMethod -Uri $url -Headers $headers -Method Post -Body $payload -ContentType "application/json; charset=utf-8" -TimeoutSec 5 -ErrorAction Stop | Out-Null
         return $true
     } catch {
@@ -335,6 +345,18 @@ while ($true) {
                 Start-Sleep -Milliseconds $IntervaloChecagemMs
                 continue
             }
+
+            # Verifica se a impressora física não está Offline/Pausada/Sem Papel antes de enviar
+            try {
+                $prObj = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+                if ($prObj -and ($prObj.WorkOffline -or $prObj.PrinterStatus -match '(?i)Offline|Paused|Error|PaperOut')) {
+                    $motivoPr = "Impressora '$PrinterName' indisponivel no Windows (Status=$($prObj.PrinterStatus), WorkOffline=$($prObj.WorkOffline))"
+                    Escrever-Log "⚠️ $motivoPr" "AVISO"
+                    Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro $motivoPr
+                    Start-Sleep -Milliseconds $IntervaloChecagemMs
+                    continue
+                }
+            } catch {}
 
             # Decodifica os bytes ESC/POS
             $base64 = $job.dados_formatados_escpos

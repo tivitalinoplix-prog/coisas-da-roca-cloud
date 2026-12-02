@@ -584,7 +584,7 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
   for (const l of linhasRaw) {
     let limpa = limparLinhaMarkdownWhatsApp(l);
     if (!limpa) continue;
-    if (/^(resumo do pedido|se precisar corrigir|se precisar ajustar|para mandar para a impressora|confira os itens|valores das carnes|escutadora)/i.test(limpa)) {
+    if (/^(resumo do pedido|se precisar corrigir|se precisar ajustar|por favor, confira|para mandar para a impressora|confira os itens|confira se os itens|valores das carnes|escutadora)/i.test(limpa)) {
       continue;
     }
     // Remove marcadores de transcrição e prefixos naturais de conversa quando seguidos de itens reais
@@ -943,10 +943,29 @@ function formatarResumoPedidoWhatsApp(pedido = {}) {
 
   partes.push(
     '',
-    '_Confira os itens e cortes acima! Se precisar ajustar, responda aqui ou envie *#etiqueta [texto]*._'
+    '_Por favor, confira os itens e detalhes acima. Se precisar ajustar algo é só avisar; se estiver tudo certinho, basta confirmar o pedido por aqui!_'
   );
 
   return partes.join('\n');
+}
+
+/**
+ * Detecta confirmação natural do cliente após receber o #resumo (nunca dispara se houver dúvida ou alteração).
+ */
+function isConfirmacaoNaturalCliente(texto = '') {
+  const t = String(texto || '').trim();
+  if (!t || t.length > 140 || t.startsWith('#') || t.includes('?')) return false;
+
+  // Bloqueia se o cliente estiver negando, corrigindo, trocando ou adicionando algo
+  if (/\b(n[aã]o|nao|mas|s[oó]\s+que|faltou|tira|tirar|troca|trocar|muda|mudar|altera|alterar|errad[oa]|ao\s+inv[eé]s|em\s+vez|cancela|cancelar|acrescenta|adiciona|coloca|coloque|mais\s+\d)\b/i.test(t)) {
+    return false;
+  }
+
+  if (/^(?:sim|s|ok|okay|beleza|blz|perfeito|fechado|fechou|combinado|certo|certinho|correto|exato|exatamente|isso|isso\s+mesmo|confirmado|confirmo|👍|✅|👌)[!.\s]*$/iu.test(t)) {
+    return true;
+  }
+
+  return /\b(tudo\s+(?:certo|certinho|ok)|t[aá]\s+(?:certo|certinho|ok)|est[aá]\s+(?:certo|certinho|ok)|pedido\s+confirmado|pode\s+(?:confirmar|mandar|enviar|separar|fazer|ser)|confirmo\s+(?:o\s+)?pedido|confirmad[oa])\b/i.test(t);
 }
 
 /**
@@ -1011,6 +1030,7 @@ module.exports = {
   parsearTextoEtiquetaDeterministico,
   extrairPedidoEstruturadoEscutadora,
   formatarResumoPedidoWhatsApp,
+  isConfirmacaoNaturalCliente,
   extrairListaComprasClienteVision,
   carregarProdutosEmFalta,
 };
