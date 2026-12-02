@@ -1232,6 +1232,9 @@ app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
   try {
     if (impressaoTermicaService && typeof impressaoTermicaService.buscarProximoPedidoFila === 'function') {
       const job = await impressaoTermicaService.buscarProximoPedidoFila();
+      if (job) {
+        console.log(`[Impressao Proximo] Job ${job.id} (#${job.pedido_id}) entregue ao worker.`);
+      }
       return res.json({ job });
     }
     res.json({ job: null });
@@ -1240,8 +1243,29 @@ app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
   }
 });
 
+app.get('/api/impressao/fila', autenticarWorkerInterno, async (req, res) => {
+  try {
+    if (!db || !db.pool) {
+      return res.status(503).json({ error: 'Pool PostgreSQL indisponível' });
+    }
+    const limite = Math.min(Math.max(parseInt(req.query.limit || '10', 10) || 10, 1), 50);
+    const result = await db.pool.query(
+      `SELECT id, pedido_id, cliente_telefone, cliente_nome, tipo_comanda,
+              status, erro_mensagem, tentativas, criado_em, atualizado_em, impresso_em
+       FROM public.fila_impressao
+       ORDER BY criado_em DESC
+       LIMIT $1;`,
+      [limite]
+    );
+    return res.json({ total: result.rows.length, itens: result.rows });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/impressao/status', autenticarWorkerInterno, async (req, res) => {
   const { id, status, erro, adiadoPorPdv } = req.body || {};
+  console.log(`[Impressao Status] id=${id} status=${status} erro=${erro || '-'}`);
   try {
     if (impressaoTermicaService) {
       if (status === 'IMPRESSO' && typeof impressaoTermicaService.confirmarImpressaoJob === 'function') {
@@ -1314,7 +1338,14 @@ app.post('/api/expediente/fechamento', autenticarWorkerInterno, async (req, res)
 app.get('/instalar-caixa1', (req, res) => {
   const scriptInstalador = `# Instalador Automatico Caixa 1 - Coisas da Roca
 $ErrorActionPreference = 'Stop'
-Write-Host "Iniciando instalacao do Worker Bematech no Caixa 1..." -ForegroundColor Cyan
+Write-Host "Iniciando instalacao/atualizacao do Worker Bematech no Caixa 1..." -ForegroundColor Cyan
+
+# Encerra eventuais workers duplicados/antigos antes de atualizar
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+  $_.Name -match '^pwsh|^powershell' -and $_.CommandLine -match 'worker_impressao_caixa1'
+} | ForEach-Object {
+  try { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+}
 
 $pasta = "C:\\CoisasDaRoca"
 if (!(Test-Path $pasta)) { New-Item -ItemType Directory -Path $pasta -Force | Out-Null }
@@ -1322,7 +1353,7 @@ if (!(Test-Path $pasta)) { New-Item -ItemType Directory -Path $pasta -Force | Ou
 $urlWorker = "https://coisasdaroca-core-production.up.railway.app/worker-caixa1.ps1"
 $destinoWorker = "$pasta\\worker_impressao_caixa1.ps1"
 
-Write-Host "Baixando script do worker..." -ForegroundColor Yellow
+Write-Host "Baixando script atualizado do worker..." -ForegroundColor Yellow
 Invoke-WebRequest -Uri $urlWorker -OutFile $destinoWorker -UseBasicParsing
 
 $vbsContent = 'CreateObject("Wscript.Shell").Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""C:\\CoisasDaRoca\\worker_impressao_caixa1.ps1""", 0, False'
@@ -1332,8 +1363,13 @@ Set-Content -Path $destinoVbs -Value $vbsContent -Encoding ASCII
 $startup = [Environment]::GetFolderPath('Startup')
 Copy-Item $destinoVbs "$startup\\iniciar_worker_caixa1_invisivel.vbs" -Force
 
-Write-Host "Iniciando worker em segundo plano..." -ForegroundColor Yellow
+Write-Host "Iniciando worker unico em segundo plano..." -ForegroundColor Yellow
 Start-Process "wscript.exe" "$destinoVbs"
+Start-Sleep -Seconds 2
+if (Test-Path "$pasta\\worker.log") {
+  Write-Host "Ultimas linhas de C:\\CoisasDaRoca\\worker.log:" -ForegroundColor Cyan
+  Get-Content "$pasta\\worker.log" -Tail 6
+}
 
 Write-Host ""
 Write-Host "=================================================================" -ForegroundColor Green

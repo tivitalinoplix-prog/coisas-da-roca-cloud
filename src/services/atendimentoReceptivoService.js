@@ -330,9 +330,9 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
     throw new Error('Nenhuma GEMINI_API_KEY configurada no ambiente.');
   }
 
-  const padrao = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const padrao = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
   const modelos = Array.isArray(modelosPrioritarios) && modelosPrioritarios.length
-    ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^gemini-2\./i.test(String(m))))))
+    ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^gemini-(?:2\.5|3\.)/i.test(String(m))))))
     : padrao;
   if (!modelos.length) modelos.push(...padrao);
 
@@ -879,7 +879,7 @@ Responda APENAS com JSON válido (sem markdown):
     const rawJson = await chamarGeminiComResiliencia(
       systemInstruction,
       [{ role: 'user', parts: [{ text: textoBase }] }],
-      ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+      ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'],
       { responseMimeType: 'application/json', temperature: 0.0 }
     );
     const limpo = String(rawJson).replace(/```json/gi, '').replace(/```/g, '').trim();
@@ -954,7 +954,7 @@ function formatarResumoPedidoWhatsApp(pedido = {}) {
  */
 async function extrairListaComprasClienteVision(base64Image, apiKey = null) {
   if (!base64Image) return null;
-  const modelosVision = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const modelosVision = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
   const cleanBase64 = String(base64Image).replace(/^data:image\/[a-z0-9+.-]+;base64,/i, '');
   const chaves = Array.from(new Set([
     apiKey,

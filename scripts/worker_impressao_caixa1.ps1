@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Worker Invisível de Impressão Térmica Nativo em PowerShell para Caixa 1 (Coisas da Roça)
     100% Nativo (Zero dependência de Node.js).
@@ -40,6 +40,16 @@ function Escrever-Log {
     } catch {}
 }
 
+$script:WorkerMutex = $null
+try {
+    $createdNew = $false
+    $script:WorkerMutex = New-Object System.Threading.Mutex($true, "Local\CoisasDaRocaWorkerCaixa1", [ref]$createdNew)
+    if (-not $createdNew) {
+        Escrever-Log "Outra instancia do Worker Caixa 1 ja esta ativa nesta maquina. Encerrando copia duplicada." "AVISO"
+        exit 0
+    }
+} catch {}
+
 function Detectar-ImpressoraTermica {
     $printers = Get-Printer -ErrorAction SilentlyContinue
     if (Get-Printer -Name "MP-100S TH" -ErrorAction SilentlyContinue) {
@@ -47,16 +57,19 @@ function Detectar-ImpressoraTermica {
     }
     $termica = $printers | Where-Object { $_.Name -match "(?i)MP-100|MP-4200|Bematech|Elgin|i8|i9|POS|Termica|Cupom|NFCe" } | Select-Object -First 1
     if ($termica) { return $termica.Name }
-    $default = $printers | Where-Object { $_.Default -eq $true } | Select-Object -First 1
-    if ($default) { return $default.Name }
-    return "MP-100S TH"
+    # Nunca envia etiqueta ESC/POS para impressoras virtuais (Print to PDF / XPS / OneNote / Fax)
+    $defaultReal = $printers | Where-Object {
+        $_.Default -eq $true -and $_.Name -notmatch "(?i)PDF|XPS|OneNote|Fax|Microsoft|Send To"
+    } | Select-Object -First 1
+    if ($defaultReal) { return $defaultReal.Name }
+    return $null
 }
 
 $PrinterName = Detectar-ImpressoraTermica
 
 Escrever-Log "=========================================================="
 Escrever-Log "Iniciando Worker de Impressão Caixa 1 (Coisas da Roça)"
-Escrever-Log "Servidor Central: $ServerUrl | Impressora Detectada: '$PrinterName'"
+Escrever-Log "Servidor Central: $ServerUrl | Impressora Detectada: '$(if ($PrinterName) { $PrinterName } else { 'NENHUMA_TERMICA_ENCONTRADA' })'"
 Escrever-Log "Cooldown: ${CooldownSegundos}s | Polling: ${IntervaloChecagemMs}ms"
 
 # -----------------------------------------------------------------------------
@@ -98,8 +111,11 @@ public class RawPrinterHelper
     [DllImport("winspool.Drv", EntryPoint = "WritePrinter", SetLastError = true, ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
     public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, int dwCount, out int dwWritten);
 
+    public static int LastWin32Error = 0;
+
     public static bool SendBytesToPrinter(string szPrinterName, byte[] bytes, string docName)
     {
+        LastWin32Error = 0;
         IntPtr pUnmanagedBytes = IntPtr.Zero;
         IntPtr hPrinter = IntPtr.Zero;
         DOCINFOA di = new DOCINFOA();
@@ -119,12 +135,25 @@ public class RawPrinterHelper
 
                     int dwWritten = 0;
                     bSuccess = WritePrinter(hPrinter, pUnmanagedBytes, bytes.Length, out dwWritten);
+                    if (!bSuccess) LastWin32Error = Marshal.GetLastWin32Error();
                     EndPagePrinter(hPrinter);
                     Marshal.FreeCoTaskMem(pUnmanagedBytes);
                 }
+                else
+                {
+                    LastWin32Error = Marshal.GetLastWin32Error();
+                }
                 EndDocPrinter(hPrinter);
             }
+            else
+            {
+                LastWin32Error = Marshal.GetLastWin32Error();
+            }
             ClosePrinter(hPrinter);
+        }
+        else
+        {
+            LastWin32Error = Marshal.GetLastWin32Error();
         }
         return bSuccess;
     }
@@ -261,12 +290,33 @@ function Atualizar-StatusJob {
 # -----------------------------------------------------------------------------
 Escrever-Log "Worker operacional. Conectado ao Servidor Central $ServerUrl"
 
+$script:UltimoLogOcupado = [DateTime]::MinValue
+$script:UltimoLogSemImpressora = [DateTime]::MinValue
+
 while ($true) {
     try {
+        # 0. Só puxa job se houver uma impressora térmica/física real conectada neste PC
+        if ([string]::IsNullOrWhiteSpace($PrinterName)) {
+            $PrinterName = Detectar-ImpressoraTermica
+            if ([string]::IsNullOrWhiteSpace($PrinterName)) {
+                if (([DateTime]::Now - $script:UltimoLogSemImpressora).TotalSeconds -ge 60) {
+                    Escrever-Log "⚠️ Nenhuma impressora termica (MP-100S TH / Bematech) detectada neste PC. Aguardando sem puxar fila..." "AVISO"
+                    $script:UltimoLogSemImpressora = [DateTime]::Now
+                }
+                Start-Sleep -Milliseconds 5000
+                continue
+            }
+            Escrever-Log "Impressora termica detectada: '$PrinterName'"
+        }
+
         # 1. Verifica se o Caixa 1 está em operação
         $estado = Testar-CaixaOcupado
 
         if ($estado.Ocupado) {
+            if (([DateTime]::Now - $script:UltimoLogOcupado).TotalSeconds -ge 30) {
+                Escrever-Log "⏳ Caixa ocupado ($($estado.Motivo)). Aguardando caixa ficar livre..." "INFO"
+                $script:UltimoLogOcupado = [DateTime]::Now
+            }
             Start-Sleep -Milliseconds $IntervaloChecagemMs
             continue
         }
@@ -280,8 +330,8 @@ while ($true) {
             # Revalida se uma venda não começou neste exato milissegundo
             $recheca = Testar-CaixaOcupado
             if ($recheca.Ocupado) {
-                Escrever-Log "⚠️ Venda iniciada no caixa antes da impressão! Revertendo para PENDENTE..." "AVISO"
-                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro "Venda iniciada no caixa"
+                Escrever-Log "⚠️ Venda iniciada no caixa antes da impressão ($($recheca.Motivo))! Revertendo para PENDENTE..." "AVISO"
+                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro "BUSY: $($recheca.Motivo)"
                 Start-Sleep -Milliseconds $IntervaloChecagemMs
                 continue
             }
@@ -305,8 +355,10 @@ while ($true) {
                 Escrever-Log "✅ Comanda impressa com sucesso no Spooler da $PrinterName!"
                 Atualizar-StatusJob -Id $job.id -Status "IMPRESSO"
             } else {
-                Escrever-Log "❌ Falha no RawPrinterHelper ao enviar para '$PrinterName'! Revertendo para PENDENTE..." "ERRO"
-                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro "Falha no envio do RawPrinterHelper para $PrinterName"
+                $winErr = [RawPrinterHelper]::LastWin32Error
+                Escrever-Log "❌ Falha no RawPrinterHelper (Win32=$winErr) ao enviar para '$PrinterName'! Revertendo para PENDENTE..." "ERRO"
+                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro "Falha RawPrinterHelper Win32=$winErr para $PrinterName"
+                $PrinterName = Detectar-ImpressoraTermica
             }
         }
     } catch {

@@ -22,12 +22,12 @@ async function processarAudioComGemini(base64Audio, clienteTelefone, apiKey = nu
   ].filter((k) => Boolean(k && String(k).trim()))));
   if (!chaves.length) return null;
 
-  const envExecutor = process.env.GEMINI_MODEL_EXECUTOR;
+  const envExecutor = process.env.GEMINI_MODEL_EXECUTOR || process.env.GEMINI_MODEL;
   const modelosAudio = Array.from(new Set([
-    (envExecutor && /^gemini-2\./i.test(envExecutor)) ? envExecutor : 'gemini-2.5-flash-lite',
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
+    (envExecutor && /^gemini-(?:2\.5|3\.)/i.test(envExecutor)) ? envExecutor : 'gemini-3.5-flash-lite',
+    'gemini-3.5-flash-lite',
+    'gemini-3.5-flash',
+    'gemini-3.8-flash',
   ]));
 
   const promptSystem = `Você é o Principal Especialista de Balcão e Ingestão Multimodal do Açougue e Mercearia Coisas da Roça (Macaé/RJ).
@@ -142,7 +142,7 @@ async function lerListaComprasImagem(imageUrl) {
 
     if (!base64Img) return '';
 
-    const modelosVision = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    const modelosVision = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
     for (const apiKey of chaves) {
       for (const mod of modelosVision) {
         const controller = new AbortController();
