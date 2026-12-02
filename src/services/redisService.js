@@ -11,6 +11,13 @@ const TTL_LID_MAP_SEG = 30 * 24 * 60 * 60; // 30 dias
 const TTL_VISION_PENDENTE_SEG = 10 * 60; // 10 minutos
 const TTL_PEDIDO_ATIVO_SEG = 12 * 60 * 60; // 12 horas
 const TTL_LOCK_SEG = 30; // 30 segundos
+const TTL_GREETING_SEG = 24 * 60 * 60; // 24 horas
+const TTL_OFERTA_RELAMPAGO_SEG = 12 * 60 * 60; // 12 horas
+const TTL_DISPAROS_DIA_SEG = 48 * 60 * 60; // 48 horas
+const TTL_ABORTAR_CAMPANHA_SEG = 60 * 60; // 1 hora
+const TTL_CAMPANHA_CLIENTE_SEG = 24 * 60 * 60; // 24 horas
+const TTL_RESUMO_PENDENTE_SEG = 2 * 60 * 60; // 2 horas
+const HISTORICO_MAX_TURNOS = 40;
 
 let redisClient = null;
 let redisConectado = false;
@@ -25,6 +32,11 @@ const memLidMap = new Map();
 const memVisionPendente = new Map();
 const memPedidosAtivos = new Map();
 const memLocks = new Map();
+const memGreetings = new Map();
+const memDisparosDia = new Map();
+const memCacheJson = new Map();
+let memAbortarCampanha = { valor: false, expiraEm: 0, persistidoRedis: false };
+let memCampanhasAutoAtivas = false; // Padrão de segurança: campanhas automáticas DESLIGADAS no boot
 
 if (REDIS_URL) {
   try {
@@ -60,6 +72,94 @@ if (REDIS_URL) {
 
 function isRedisConectado() {
   return Boolean(redisClient && redisConectado);
+}
+
+function clonarValor(val) {
+  if (val && typeof val === 'object') {
+    try {
+      return JSON.parse(JSON.stringify(val));
+    } catch (_) {
+      return val;
+    }
+  }
+  return val;
+}
+
+function normalizarDigitosTelefone(telefone) {
+  return String(telefone || '').replace(/\D/g, '');
+}
+
+function obterDataHojeBRT() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const get = (type) => parts.find((p) => p.type === type)?.value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+async function salvarJsonComTtl(key, valor, ttlSeg, logLabel) {
+  let persistidoRedis = false;
+
+  if (isRedisConectado()) {
+    try {
+      const serializado = typeof valor === 'string' ? valor : JSON.stringify(valor);
+      await redisClient.set(key, serializado, 'EX', ttlSeg);
+      persistidoRedis = true;
+    } catch (err) {
+      console.warn(`[Redis] Erro ao salvar ${logLabel}:`, err.message);
+    }
+  }
+
+  memCacheJson.set(key, {
+    dados: clonarValor(valor),
+    expiraEm: Date.now() + ttlSeg * 1000,
+    persistidoRedis,
+  });
+  return true;
+}
+
+async function obterJsonComTtl(key, logLabel) {
+  const local = memCacheJson.get(key);
+
+  if (isRedisConectado()) {
+    try {
+      const raw = await redisClient.get(key);
+      if (raw) {
+        try {
+          return JSON.parse(raw);
+        } catch (_) {
+          return raw;
+        }
+      }
+      if (!local || local.persistidoRedis) {
+        memCacheJson.delete(key);
+        return null;
+      }
+    } catch (err) {
+      console.warn(`[Redis] Erro ao ler ${logLabel}:`, err.message);
+    }
+  }
+
+  if (local && local.expiraEm > Date.now()) {
+    return clonarValor(local.dados);
+  }
+  memCacheJson.delete(key);
+  return null;
+}
+
+async function removerChaveJson(key, logLabel) {
+  memCacheJson.delete(key);
+
+  if (isRedisConectado()) {
+    try {
+      await redisClient.del(key);
+    } catch (err) {
+      console.warn(`[Redis] Erro ao limpar ${logLabel}:`, err.message);
+    }
+  }
 }
 
 function criarSessaoVazia() {
@@ -139,7 +239,7 @@ async function salvarSessao(chave, sessao) {
   const payload = {
     ...criarSessaoVazia(),
     ...sessao,
-    historico: Array.isArray(sessao.historico) ? sessao.historico.slice(-16) : [],
+    historico: Array.isArray(sessao.historico) ? sessao.historico.slice(-HISTORICO_MAX_TURNOS) : [],
     atualizadoEm: new Date().toISOString(),
   };
 
@@ -166,6 +266,296 @@ async function limparSessao(chave) {
       console.warn('[Redis] Erro ao limpar sessão:', err.message);
     }
   }
+}
+
+async function adicionarTurnoHistoricoSilencioso(chave, turno = {}) {
+  if (!chave || !turno || typeof turno !== 'object') return [];
+  const {
+    role = 'user',
+    content = '',
+    nomeAutor = '',
+    tipo = 'texto',
+    timestamp = Date.now(),
+  } = turno;
+
+  const conteudoStr = String(content ?? '').trim();
+  const sessao = await obterSessao(chave);
+  const historicoAtual = Array.isArray(sessao.historico) ? [...sessao.historico] : [];
+
+  if (!conteudoStr) {
+    return historicoAtual.slice(-HISTORICO_MAX_TURNOS);
+  }
+
+  historicoAtual.push({
+    role,
+    content: conteudoStr,
+    nomeAutor: nomeAutor ? String(nomeAutor) : '',
+    tipo: tipo ? String(tipo) : 'texto',
+    timestamp: timestamp || Date.now(),
+  });
+
+  sessao.historico = historicoAtual.slice(-HISTORICO_MAX_TURNOS);
+  if (nomeAutor && role === 'user' && !sessao.clienteNome) {
+    sessao.clienteNome = String(nomeAutor);
+  }
+  await salvarSessao(chave, sessao);
+  return sessao.historico;
+}
+
+async function obterHistoricoSilencioso(chave) {
+  if (!chave) return [];
+  const sessao = await obterSessao(chave);
+  return Array.isArray(sessao.historico) ? sessao.historico : [];
+}
+
+async function salvarPreviaResumoPendente(chave, dadosPedidoJson) {
+  if (!chave || !dadosPedidoJson) return false;
+  let dados = dadosPedidoJson;
+  if (typeof dadosPedidoJson === 'string') {
+    try {
+      dados = JSON.parse(dadosPedidoJson);
+    } catch (_) {
+      dados = dadosPedidoJson;
+    }
+  }
+  return salvarJsonComTtl(
+    `resumo_pendente:${chave}`,
+    dados,
+    TTL_RESUMO_PENDENTE_SEG,
+    'resumo_pendente'
+  );
+}
+
+async function obterPreviaResumoPendente(chave) {
+  if (!chave) return null;
+  return obterJsonComTtl(`resumo_pendente:${chave}`, 'resumo_pendente');
+}
+
+async function limparPreviaResumoPendente(chave) {
+  if (!chave) return;
+  await removerChaveJson(`resumo_pendente:${chave}`, 'resumo_pendente');
+}
+
+async function registrarGreeting(chave, ttlSeg = TTL_GREETING_SEG) {
+  if (!chave) return false;
+  const key = `greeting:${chave}`;
+  const ttl = Math.max(1, Number(ttlSeg) || TTL_GREETING_SEG);
+  let persistidoRedis = false;
+
+  if (isRedisConectado()) {
+    try {
+      await redisClient.set(key, '1', 'EX', ttl);
+      persistidoRedis = true;
+    } catch (err) {
+      console.warn('[Redis] Erro ao registrar greeting:', err.message);
+    }
+  }
+
+  memGreetings.set(key, {
+    expiraEm: Date.now() + ttl * 1000,
+    persistidoRedis,
+  });
+  return true;
+}
+
+async function verificarGreeting(chave) {
+  if (!chave) return false;
+  const key = `greeting:${chave}`;
+  const local = memGreetings.get(key);
+
+  if (isRedisConectado()) {
+    try {
+      const val = await redisClient.get(key);
+      if (val === '1') return true;
+      if (!local || local.persistidoRedis) {
+        memGreetings.delete(key);
+        return false;
+      }
+    } catch (err) {
+      console.warn('[Redis] Erro ao verificar greeting:', err.message);
+    }
+  }
+
+  if (local && local.expiraEm > Date.now()) return true;
+  memGreetings.delete(key);
+  return false;
+}
+
+async function salvarOfertaRelampago(ofertaObj) {
+  if (!ofertaObj || typeof ofertaObj !== 'object') return false;
+  return salvarJsonComTtl(
+    'config:oferta_relampago',
+    ofertaObj,
+    TTL_OFERTA_RELAMPAGO_SEG,
+    'oferta_relampago'
+  );
+}
+
+async function obterOfertaRelampago() {
+  return obterJsonComTtl('config:oferta_relampago', 'oferta_relampago');
+}
+
+async function incrementarDisparosDiaRedis(qtd = 1) {
+  const key = `disparos_dia:${obterDataHojeBRT()}`;
+  const parsed = Number(qtd);
+  const inc = Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 0;
+
+  const agora = Date.now();
+  const local = memDisparosDia.get(key);
+  const baseLocal = local && local.expiraEm > agora ? local.total : 0;
+
+  if (isRedisConectado()) {
+    try {
+      const novoTotal = inc > 0
+        ? Number(await redisClient.incrby(key, inc))
+        : Number((await redisClient.get(key)) || 0);
+      await redisClient.expire(key, TTL_DISPAROS_DIA_SEG);
+      const totalSeguro = Number.isFinite(novoTotal) ? novoTotal : baseLocal + inc;
+      memDisparosDia.set(key, {
+        total: totalSeguro,
+        expiraEm: agora + TTL_DISPAROS_DIA_SEG * 1000,
+        persistidoRedis: true,
+      });
+      return totalSeguro;
+    } catch (err) {
+      console.warn('[Redis] Erro ao incrementar disparos_dia:', err.message);
+    }
+  }
+
+  const novoLocal = baseLocal + inc;
+  memDisparosDia.set(key, {
+    total: novoLocal,
+    expiraEm: agora + TTL_DISPAROS_DIA_SEG * 1000,
+    persistidoRedis: false,
+  });
+  return novoLocal;
+}
+
+async function obterDisparosDiaRedis() {
+  const key = `disparos_dia:${obterDataHojeBRT()}`;
+  const local = memDisparosDia.get(key);
+
+  if (isRedisConectado()) {
+    try {
+      const val = await redisClient.get(key);
+      if (val !== null && val !== undefined) {
+        const num = Number(val);
+        return Number.isFinite(num) && num >= 0 ? num : 0;
+      }
+      if (!local || local.persistidoRedis) {
+        memDisparosDia.delete(key);
+        return 0;
+      }
+    } catch (err) {
+      console.warn('[Redis] Erro ao ler disparos_dia:', err.message);
+    }
+  }
+
+  if (local && local.expiraEm > Date.now()) {
+    return Number(local.total) || 0;
+  }
+  memDisparosDia.delete(key);
+  return 0;
+}
+
+async function definirAbortarCampanha(abortar) {
+  const ativo = Boolean(abortar);
+  let persistidoRedis = false;
+
+  if (isRedisConectado()) {
+    try {
+      if (ativo) {
+        await redisClient.set('campanha:abortar', '1', 'EX', TTL_ABORTAR_CAMPANHA_SEG);
+      } else {
+        await redisClient.del('campanha:abortar');
+      }
+      persistidoRedis = true;
+    } catch (err) {
+      console.warn('[Redis] Erro ao definir campanha:abortar:', err.message);
+    }
+  }
+
+  memAbortarCampanha = ativo
+    ? { valor: true, expiraEm: Date.now() + TTL_ABORTAR_CAMPANHA_SEG * 1000, persistidoRedis }
+    : { valor: false, expiraEm: 0, persistidoRedis };
+
+  return ativo;
+}
+
+async function verificarAbortarCampanha() {
+  if (isRedisConectado()) {
+    try {
+      const val = await redisClient.get('campanha:abortar');
+      if (val === '1' || val === 'true') return true;
+      if (!memAbortarCampanha.valor || memAbortarCampanha.persistidoRedis) {
+        memAbortarCampanha = { valor: false, expiraEm: 0, persistidoRedis: true };
+        return false;
+      }
+    } catch (err) {
+      console.warn('[Redis] Erro ao verificar campanha:abortar:', err.message);
+    }
+  }
+
+  if (memAbortarCampanha.valor && memAbortarCampanha.expiraEm > Date.now()) {
+    return true;
+  }
+  memAbortarCampanha = { valor: false, expiraEm: 0, persistidoRedis: false };
+  return false;
+}
+
+async function definirModoCampanhaAuto(ativo) {
+  const desejado = process.env.CAMPANHAS_AUTO_ATIVAS === 'false' ? false : Boolean(ativo);
+  memCampanhasAutoAtivas = desejado;
+  const valor = desejado ? '1' : '0';
+
+  if (isRedisConectado()) {
+    try {
+      await redisClient.set('config:campanhas_auto_ativas', valor);
+    } catch (err) {
+      console.warn('[Redis] Erro ao salvar config:campanhas_auto_ativas:', err.message);
+    }
+  }
+  return memCampanhasAutoAtivas;
+}
+
+async function obterModoCampanhaAuto() {
+  if (process.env.CAMPANHAS_AUTO_ATIVAS === 'false') return false;
+  if (isRedisConectado()) {
+    try {
+      const val = await redisClient.get('config:campanhas_auto_ativas');
+      if (val === '1' || val === 'true') {
+        memCampanhasAutoAtivas = true;
+        return true;
+      }
+      memCampanhasAutoAtivas = false;
+      return false;
+    } catch (err) {
+      console.warn('[Redis] Erro ao ler config:campanhas_auto_ativas:', err.message);
+    }
+  }
+  return memCampanhasAutoAtivas;
+}
+
+async function marcarCampanhaEnviadaCliente(telefone, tipoCoorte = 'GERAL') {
+  const cleanDigits = normalizarDigitosTelefone(telefone);
+  if (!cleanDigits) return false;
+  const payload = {
+    telefone: cleanDigits,
+    tipoCoorte: String(tipoCoorte || 'GERAL'),
+    enviadoEm: new Date().toISOString(),
+  };
+  return salvarJsonComTtl(
+    `campanha_cliente:${cleanDigits}`,
+    payload,
+    TTL_CAMPANHA_CLIENTE_SEG,
+    'campanha_cliente'
+  );
+}
+
+async function obterCampanhaEnviadaCliente(telefone) {
+  const cleanDigits = normalizarDigitosTelefone(telefone);
+  if (!cleanDigits) return null;
+  return obterJsonComTtl(`campanha_cliente:${cleanDigits}`, 'campanha_cliente');
 }
 
 async function adicionarBufferMensagem(chave, payloadMsg) {
@@ -512,7 +902,6 @@ async function obterTelefonePorLid(lidKey) {
   return memLidMap.get(key) || null;
 }
 
-
 let memPausaGlobal = true; // Padrão de segurança: inicia pausado até liberação explícita
 
 async function definirPausaGlobal(pausado) {
@@ -537,10 +926,8 @@ async function obterPausaGlobal() {
         memPausaGlobal = false;
         return false;
       }
-      if (val === '1') {
-        memPausaGlobal = true;
-        return true;
-      }
+      memPausaGlobal = true;
+      return true;
     } catch (err) {
       console.warn('[Redis] Erro ao ler pausa global:', err.message);
     }
@@ -558,6 +945,23 @@ module.exports = {
   obterSessao,
   salvarSessao,
   limparSessao,
+  adicionarTurnoHistoricoSilencioso,
+  obterHistoricoSilencioso,
+  salvarPreviaResumoPendente,
+  obterPreviaResumoPendente,
+  limparPreviaResumoPendente,
+  registrarGreeting,
+  verificarGreeting,
+  salvarOfertaRelampago,
+  obterOfertaRelampago,
+  incrementarDisparosDiaRedis,
+  obterDisparosDiaRedis,
+  definirAbortarCampanha,
+  verificarAbortarCampanha,
+  definirModoCampanhaAuto,
+  obterModoCampanhaAuto,
+  marcarCampanhaEnviadaCliente,
+  obterCampanhaEnviadaCliente,
   adicionarBufferMensagem,
   consumirBufferMensagens,
   ativarPausa,

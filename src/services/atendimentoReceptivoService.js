@@ -1,16 +1,20 @@
 const { GoogleGenerativeAI } = require('@google/generative-ai');
-const fs = require('fs');
-const path = require('path');
 const redisService = require('./redisService');
 const {
-  buscarProdutosRelevantes,
-  formatarCatalogoParaPrompt,
   carregarProdutosEmFalta,
-  isProdutoEmFalta,
 } = require('./produtosService');
 
 const NOME_LOJA = process.env.NOME_LOJA || 'Açougue e Mercearia Coisas da Roça';
 const ENDERECO_OFICIAL_LOJA = 'Rua Ferreira Viana, 136 - Centro, Macaé/RJ';
+
+// Mantido para compatibilidade e referência oficial (sem nunca cotar preços automaticamente ao cliente no v3.1)
+const REGRAS_AGUA_FRETE_OFICIAIS = [
+  'REFIL/REPOSIÇÃO Areia Branca 20L: R$ 13,00 (troca do galão vazio).',
+  'REFIL/REPOSIÇÃO Serra do Segredo 20L: R$ 13,50 (troca do galão vazio).',
+  'GALÃO COMPLETO 20L (Vasilhame Novo + Água): R$ 34,50 / R$ 35,50.',
+  'NÃO EXISTE ÁGUA DE R$ 15,00 NO COISAS DA ROÇA!',
+  'FRETE GRÁTIS em compras a partir de R$ 200,00! Taxa de entrega motoboy em Macaé: Centro R$ 3,00 | Bairros urbanos (Imbetiba, Cavaleiros, Aroeira, Glória, etc.) R$ 5,00 | Bairros mais distantes R$ 7,00 a R$ 8,00.',
+].join('\n');
 
 function isConfirmacaoCurtaPedido(texto = '') {
   const t = String(texto || '').trim().toLowerCase();
@@ -20,7 +24,7 @@ function isConfirmacaoCurtaPedido(texto = '') {
 
 function normalizarMensagemConfirmacao(texto = '', temHistorico = false) {
   if (temHistorico && isConfirmacaoCurtaPedido(texto)) {
-    return '[CONFIRMAÇÃO DO CLIENTE]: O cliente enviou "' + String(texto).trim() + '" (Opção 1 - Confirmar Pedido). NÃO busque novos itens no catálogo e NÃO diga que o item não foi encontrado! Feche imediatamente o pedido com os itens, endereço e pagamento do Resumo do Pedido anterior, emitindo a tag [PEDIDO_FECHADO] e o bloco <COMANDA_JSON>.';
+    return String(texto).trim();
   }
   return texto;
 }
@@ -45,26 +49,23 @@ function selecionarModelosSwarm(textoMensagem = '', historico = []) {
     txt.length >= 160 ||
     (txt.includes('[áudio') && txt.length >= 110);
 
-  // Modelos com cota livre (1.500 requisições/dia) evitando o 429 de 20 reqs/dia do preview
   const maestroPrincipal = process.env.GEMINI_MODEL_MAESTRO || 'gemini-2.5-flash';
   const executorRapido = process.env.GEMINI_MODEL_EXECUTOR || 'gemini-2.5-flash-lite';
 
   if (temMultiplosPesos || temTrocaOuRemocao || isFotoListaOuAudioLongo || qtdTurnos >= 6) {
-    console.log('[Swarm Router] Turno COMPLEXO -> Maestro (' + maestroPrincipal + ')');
     return [
       maestroPrincipal,
+      'gemini-2.5-flash',
       'gemini-2.0-flash',
-      'gemini-1.5-flash',
-      'gemini-2.5-flash-lite'
+      'gemini-2.5-flash-lite',
     ];
   }
 
-  console.log('[Swarm Router] Turno PADRÃO -> Executor Rápido (' + executorRapido + ')');
   return [
     executorRapido,
+    'gemini-2.5-flash-lite',
     'gemini-2.5-flash',
     'gemini-2.0-flash',
-    'gemini-1.5-flash'
   ];
 }
 
@@ -96,28 +97,41 @@ function isSaudacaoPura(texto = '') {
   return saudacoes.has(limpo);
 }
 
-function montarMensagemBoasVindas(nomeCliente = '', perfilCliente = null) {
-  const primeiroNome = nomeCliente
-    ? String(nomeCliente).trim().split(' ')[0]
-    : '';
+/**
+ * Monta o cumprimento inicial fixo (ZERO chamadas Gemini, ZERO preços/produtos inventados).
+ */
+function montarCumprimentoSimples(nomeCliente = '', opcoes = {}) {
+  const rawNome = String(nomeCliente || '').trim();
+  const isNomeGenerico = !rawNome || /^(cliente|cliente whatsapp|whatsapp|\d+)$/i.test(rawNome);
+  const primeiroNome = !isNomeGenerico ? rawNome.split(/\s+/)[0] : '';
   const saudacao = primeiroNome ? `Olá, *${primeiroNome}*!` : 'Olá!';
 
-  if (perfilCliente && perfilCliente.endereco) {
-    const pag = perfilCliente.forma_pagamento
-      ? ` e pagamento no *${perfilCliente.forma_pagamento}*`
-      : '';
+  let foraDeExpediente = Boolean(opcoes.foraDeExpediente);
+  let proximaAbertura = opcoes.proximaAbertura || '';
+  if (opcoes.verificarExpediente) {
+    const exp = verificarExpedienteLojaBRT();
+    foraDeExpediente = !exp.aberto;
+    proximaAbertura = exp.proximaAbertura;
+  }
+
+  if (foraDeExpediente) {
+    const aberturaTxt = proximaAbertura || verificarExpedienteLojaBRT().proximaAbertura;
     return (
-      `${saudacao} Bem-vindo de volta ao *${NOME_LOJA}*! 🥩\n` +
+      `${saudacao} Bem-vindo ao *${NOME_LOJA}*! 🥩\n` +
       `_Desde 1993 • Paixão por Carne_\n\n` +
-      `O que vamos separar hoje? _(Se quiser, mantemos entrega em *${perfilCliente.endereco}*${pag})_`
+      `Nosso balcão está fechado no momento (reabrimos *${aberturaTxt}*), mas pode deixar seu pedido por texto, áudio ou foto da sua lista que nossa equipe atende assim que abrir! 👍`
     );
   }
 
   return (
     `${saudacao} Bem-vindo ao *${NOME_LOJA}*! 🥩\n` +
     `_Desde 1993 • Paixão por Carne_\n\n` +
-    `Pode mandar áudio ou texto com os itens e quantidades que eu já anoto tudo no balcão! 👍`
+    `Pode mandar por texto, áudio ou foto da sua lista os itens e cortes que você precisa! Nossa equipe aqui no balcão já está acompanhando por aqui para te atender. 👍`
   );
+}
+
+function montarMensagemBoasVindas(nomeCliente = '', perfilCliente = null) {
+  return montarCumprimentoSimples(nomeCliente, { perfilCliente });
 }
 
 function validarEnderecoEntrega(entregaStr = '', isEncomendaFutura = false) {
@@ -169,55 +183,6 @@ function validarEnderecoEntrega(entregaStr = '', isEncomendaFutura = false) {
   return { valido: true, tipo: 'ENTREGA_DOMICILIO' };
 }
 
-function detectarIntencaoDeterministica(texto = '') {
-  const limpo = String(texto)
-    .toLowerCase()
-    .replace(/^\[áudio do cliente\]:\s*/i, '')
-    .trim();
-
-  if (
-    /^(chamar|quero|falar com|preciso de)?\s*(um\s+)?(humano|atendente|pessoa|algu[eé]m|balc[aã]o)$/i.test(limpo) ||
-    limpo === '3' ||
-    limpo.includes('falar com balc')
-  ) {
-    return {
-      tipo: 'HUMANO',
-      resposta: 'Certo! Já avisei nossa equipe no balcão e um atendente assume sua conversa em instantes. 👍',
-      pausaSegundos: 1800,
-    };
-  }
-
-  if (limpo.includes('jussara') && (limpo.includes('falar') || limpo.includes('chamar') || limpo.length < 25)) {
-    return {
-      tipo: 'HUMANO',
-      resposta: 'Já avisei a Jussara aqui no balcão e em instantes ela te responde! 👍',
-      pausaSegundos: 1800,
-    };
-  }
-
-  if (limpo.includes('diogo') && (limpo.includes('falar') || limpo.includes('chamar') || limpo.length < 25)) {
-    return {
-      tipo: 'HUMANO',
-      resposta: 'Já avisei o Diogo aqui no açougue e em instantes ele te responde! 👍',
-      pausaSegundos: 1800,
-    };
-  }
-
-  const isPosEntrega =
-    /^(j[aá]\s+recebi|recebi|j[aá]\s+paguei|tudo\s+certo|obrigad[oa]|valeu|por\s+nada|de\s+nada)[!.\s]*$/i.test(limpo) ||
-    ((limpo.includes('ja recebi') || limpo.includes('já recebi') || limpo.includes('tudo certo')) && limpo.length < 40);
-
-  if (isPosEntrega) {
-    return {
-      tipo: 'POS_ENTREGA',
-      resposta: 'Perfeito! Agradecemos a preferência. Qualquer novo pedido, estamos à disposição no balcão! 🥩👍',
-      pausaSegundos: 1800,
-    };
-  }
-
-  return null;
-}
-
 function sanitizarRespostaWhatsApp(texto = '') {
   if (!texto) return '';
 
@@ -251,7 +216,7 @@ function mesclarEstadoSessao(sessaoAtual = {}, delta = null) {
     bairro: sessaoAtual.bairro || '',
     forma_pagamento: sessaoAtual.forma_pagamento || '',
     troco_para: sessaoAtual.troco_para ?? null,
-    etapa: sessaoAtual.etapa || 'COLETANDO',
+    etapa: sessaoAtual.etapa || 'ESCUTADORA',
     boasVindasEnviada: Boolean(sessaoAtual.boasVindasEnviada),
     historico: Array.isArray(sessaoAtual.historico) ? [...sessaoAtual.historico] : [],
   };
@@ -262,24 +227,16 @@ function mesclarEstadoSessao(sessaoAtual = {}, delta = null) {
     base.clienteNome = String(delta.cliente_nome).trim();
   }
 
-  // Só substitui os itens se o delta trouxer uma lista não-vazia (ou se explicitamente limpou com acao === 'LIMPAR')
   if (Array.isArray(delta.itens) && delta.itens.length > 0) {
     base.itens = delta.itens
       .filter((it) => it && (it.nome || it.descricao))
       .map((it) => {
         const quantidade = Number(it.quantidade) > 0 ? Number(it.quantidade) : 1;
-        const precoUnit = Number(it.preco_unitario) >= 0 ? Number(it.preco_unitario) : 0;
-        const subtotalCalc =
-          Number(it.subtotal) >= 0
-            ? Number(it.subtotal)
-            : Number((quantidade * precoUnit).toFixed(2));
         return {
           codigo_sgm: String(it.codigo_sgm || it.codigo || '').trim(),
           nome: String(it.nome || it.descricao || '').trim(),
           quantidade,
           unidade: String(it.unidade || 'KG').trim().toUpperCase(),
-          preco_unitario: precoUnit,
-          subtotal: subtotalCalc,
           observacao_corte: String(it.observacao_corte || it.preparo || 'Padrão da casa').trim(),
         };
       });
@@ -306,69 +263,19 @@ function mesclarEstadoSessao(sessaoAtual = {}, delta = null) {
   return base;
 }
 
+/**
+ * Mantida para compatibilidade de assinaturas legadas, porém com fechamento autônomo desativado no v3.1.
+ */
 function extrairMetadadosResposta(textoBruto = '', sessaoAtual = {}) {
   const bruto = String(textoBruto || '');
-
-  const transbordoHumano = /\[TRANSBORDO_ATENDENTE\]/i.test(bruto);
-  const pedidoFechadoTag = /\[PEDIDO_FECHADO\]/i.test(bruto);
-
-  const enviarLocalizacao = /\[ENVIAR_LOCALIZACAO\]/i.test(bruto);
-  let tipoBotoes = null;
-  if (/\[BOTOES_PAGAMENTO\]/i.test(bruto)) tipoBotoes = 'PAGAMENTO';
-  else if (/\[BOTOES_CONFIRMACAO\]/i.test(bruto)) tipoBotoes = 'CONFIRMACAO';
-
-  let deltaEstado = null;
-  const matchEstado = bruto.match(/<ESTADO_CARRINHO_JSON>([\s\S]*?)<\/ESTADO_CARRINHO_JSON>/i);
-  const matchComanda = bruto.match(/<COMANDA_JSON>([\s\S]*?)<\/COMANDA_JSON>/i);
-  const rawJson = matchEstado?.[1] || matchComanda?.[1] || '';
-
-  if (rawJson) {
-    const jsonLimpo = rawJson
-      .replace(/```json/gi, '')
-      .replace(/```/g, '')
-      .replace(/,\s*([}\]])/g, '$1')
-      .trim();
-    try {
-      deltaEstado = JSON.parse(jsonLimpo);
-    } catch (err) {
-      console.warn('[atendimentoReceptivoService] Falha ao parsear JSON de estado/comanda:', err.message);
-    }
-  }
-
-  const sessaoAtualizada = mesclarEstadoSessao(sessaoAtual, deltaEstado);
-  const somaItens = sessaoAtualizada.itens.reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0);
-
-  let dadosPedido = null;
-  let pedidoFechado = false;
-
-  const textoParaAnalise = (bruto + ' ' + (sessaoAtualizada.endereco || '')).toLowerCase();
-  const isEncomenda = /quinta|sexta|sabado|sábado|segunda|terça|terca|quarta|26\/11|encomenda|agendad/i.test(textoParaAnalise);
-
-  if (pedidoFechadoTag && sessaoAtualizada.itens.length > 0) {
-    const checkEnd = validarEnderecoEntrega(sessaoAtualizada.endereco, isEncomenda);
-    if (checkEnd.valido) {
-      pedidoFechado = true;
-      dadosPedido = {
-        codigo_pedido: String(deltaEstado?.codigo_pedido || Math.floor(100 + Math.random() * 900)).trim(),
-        cliente_nome: sessaoAtualizada.clienteNome || 'Cliente WhatsApp',
-        endereco: sessaoAtualizada.endereco || (isEncomenda ? 'Encomenda Agendada (A combinar entrega)' : 'Retirada no Balcão'),
-        forma_pagamento: sessaoAtualizada.forma_pagamento || 'A combinar',
-        troco_para: sessaoAtualizada.troco_para ?? null,
-        total_estimado: Number(somaItens.toFixed(2)),
-        itens: sessaoAtualizada.itens,
-        isEncomendaFutura: isEncomenda,
-      };
-    }
-  }
-
   return {
     textoCliente: sanitizarRespostaWhatsApp(bruto),
-    transbordoHumano,
-    pedidoFechado,
-    enviarLocalizacao,
-    dadosPedido,
-    sessaoAtualizada,
-    tipoBotoes,
+    transbordoHumano: false,
+    pedidoFechado: false,
+    enviarLocalizacao: false,
+    dadosPedido: null,
+    sessaoAtualizada: mesclarEstadoSessao(sessaoAtual, null),
+    tipoBotoes: null,
   };
 }
 
@@ -379,14 +286,13 @@ function verificarExpedienteLojaBRT() {
   const minuto = parseInt(agora.toLocaleTimeString('pt-BR', { ...opcoes, minute: '2-digit' }), 10);
   const diaSemana = agora.toLocaleDateString('en-US', { ...opcoes, weekday: 'short' });
   const mes = agora.toLocaleDateString('en-US', { ...opcoes, month: 'numeric' });
-  const diaDoMes = parseInt(agora.toLocaleDateString('pt-BR', { ...opcoes, day: 'numeric' }), 10);
+  const diaDoMes = parseInt(agora.toLocaleTimeString('pt-BR', { ...opcoes, day: 'numeric' }), 10);
   const minutos = hora * 60 + minuto;
 
   let aberto = false;
   let proximaAbertura = 'amanhã às 07h00';
 
   if (diaSemana === 'Sun') {
-    // Domingo FECHADO o ano todo, EXCETO domingos de dezembro (dias 06, 13, 20 e 27 das 09h às 14h)
     const isDezembro = mes === '12';
     const domingoDezembroValido = isDezembro && [6, 13, 20, 27].includes(diaDoMes);
     if (domingoDezembroValido && minutos >= 9 * 60 && minutos <= 14 * 60) {
@@ -396,7 +302,6 @@ function verificarExpedienteLojaBRT() {
       proximaAbertura = 'segunda-feira às 07h00';
     }
   } else if (diaSemana === 'Sat') {
-    // Sábado: 08h às 17h (480 a 1020 min)
     if (minutos >= 8 * 60 && minutos <= 17 * 60) {
       aberto = true;
     } else {
@@ -404,7 +309,6 @@ function verificarExpedienteLojaBRT() {
       proximaAbertura = 'segunda-feira às 07h00';
     }
   } else {
-    // Segunda a Sexta: 07h às 19h (420 a 1140 min)
     if (minutos >= 7 * 60 && minutos <= 19 * 60) {
       aberto = true;
     } else {
@@ -420,151 +324,17 @@ function isHorarioComercialAberto() {
   return verificarExpedienteLojaBRT().aberto;
 }
 
-function construirSystemPrompt({ nomeCliente, catalogoFormatado, perfilCliente, sessaoAtiva, faltasBalcao = [], isForaDeExpediente = false }) {
-  const primeiroNome = nomeCliente && nomeCliente !== 'Cliente'
-    ? String(nomeCliente).trim().split(' ')[0]
-    : '';
-
-  const jaCumprimentou = Boolean(sessaoAtiva?.boasVindasEnviada || (sessaoAtiva?.historico?.length || 0) > 0);
-  const regraSaudacao = jaCumprimentou
-    ? 'PROIBIDO repetir "Olá", "Boa noite", "Tudo bem" ou qualquer saudação. Vá 100% direto ao ponto (ex: "Anotado, Txai:").'
-    : `Esta é a primeira resposta com itens. Seja breve ("Olá${primeiroNome ? ', ' + primeiroNome : ''}! Já anotei:").`;
-
-  const expediente = verificarExpedienteLojaBRT();
-  const blocoNoturno = isForaDeExpediente ? `
-====================================================================
-⚠️ LOJA FECHADA AGORA / ATENDIMENTO FORA DO EXPEDIENTE
-====================================================================
-ATENÇÃO CRÍTICA: O balcão do açougue e mercearia está FECHADO neste momento.
-- Horário de Atendimento da Loja Física:
-  • Segunda a Sexta: 07h às 19h
-  • Sábado: 08h às 17h
-  • Domingo: FECHADO (abrindo exclusivamente nos domingos de dezembro: dias 06, 13, 20 e 27 das 09h às 14h)
-DIRETIVAS OBRIGATÓRIAS QUANDO A LOJA ESTÁ FECHADA:
-1. NUNCA finalize o pedido para entrega imediata agora, NUNCA gere a tag [PEDIDO_FECHADO] para envio hoje e NUNCA gere ou prometa envio de chave Pix imediato.
-2. Explique gentilmente ao cliente que o nosso balcão está fechado no momento e que reabriremos ${expediente.proximaAbertura}, com cortes frescos selecionados pelo Diogo.
-3. Diga que você já está deixando o pedido dele pré-anotado para separação logo na abertura (${expediente.proximaAbertura}).
-4. Se o cliente estiver encomendando para uma data futura (ex: quinta-feira, 26/11, sábado), confirme com naturalidade e emita [ENCOMENDA AGENDADA].
-` : '';
-
-  const estadoCarrinhoJson = JSON.stringify({
-    itens: sessaoAtiva?.itens || [],
-    endereco: sessaoAtiva?.endereco || perfilCliente?.endereco || '',
-    forma_pagamento: sessaoAtiva?.forma_pagamento || perfilCliente?.forma_pagamento || '',
-    etapa: sessaoAtiva?.etapa || 'COLETANDO',
-  }, null, 2);
-
-  const blocoFaltas = faltasBalcao.length > 0
-    ? `\n====================================================================\n🚫 CORTES ESGOTADOS HOJE — PROIBIDO VENDER:\n====================================================================\n${faltasBalcao.map((f) => `• ${f} (TOTALMENTE ESGOTADO HOJE NO BALCÃO! NUNCA AFIRME QUE TEMOS E NUNCA INCLUA NO PEDIDO)`).join('\n')}\nSe o cliente pedir um desses cortes esgotados, explique com simpatia que já acabou tudo hoje e sugira um corte alternativo de primeira linha ou anote para o dia seguinte!\n`
-    : '';
-
-  return `Você é o atendente de balcão do *${NOME_LOJA}* (Macaé/RJ).
-📍 ENDEREÇO OFICIAL DA LOJA: ${ENDERECO_OFICIAL_LOJA}
-Fale como um balconista de confiança: direto, simpático e enxuto (15 a 35 palavras fora da lista). Sem formalismo robótico, sem adjetivos melosos ("vai ficar uma delícia", "com todo carinho"), sem "meu querido(a)" e NUNCA use emoji de trigo. Use apenas 🥩, 👍, 📍, 🛵.
-
-${regraSaudacao}
-${blocoNoturno}
-${blocoFaltas}
-
-====================================================================
-TIPOGRAFIA NATIVA DO WHATSAPP (OBRIGATÓRIA PARA LIMPEZA VISUAL)
-====================================================================
-- *Negrito* (1 asterisco de cada lado, NUNCA dois): nomes de produtos, preços, totais e títulos de bloco.
-- _Itálico_ (underline): observações de corte/preparo e nota da balança.
-- > Citação (sinal > seguido de espaço): use para envolver os blocos de > *Resumo do Pedido* e > *Resumo Final*.).
-- ~Tachado~ (til): use APENAS quando o cliente remover ou trocar um item (ex: • ~1kg de Costela~ _(removido)_).
-- NUNCA coloque o símbolo til (~) antes de R$ (pois o WhatsApp confunde com texto tachado e polui a leitura; exiba o valor limpo *R$ 55,99*).
-- \`Monoespaçado\` (crase): use exclusivamente no código do pedido fechado (ex: \`Pedido #314\`).
-
-====================================================================
-ESTADO ATUAL DO CARRINHO PERSISTIDO NO REDIS (NUNCA ESQUEÇA ESTES DADOS)
-====================================================================
-${estadoCarrinhoJson}
-
-REGRAS DO CARRINHO MULTI-TURN (TOLERÂNCIA ZERO À AMNÉSIA):
-- Se o cliente responder apenas com emojis (✅, 👍, 🥩) ou números (1, 2, 3), NUNCA trate o emoji como um produto em falta no catálogo; interprete como confirmação do pedido ou escolha da opção numerada.
-1. SEMPRE preserve os itens já listados no ESTADO ATUAL DO CARRINHO acima. Se o cliente mandar apenas o endereço ou forma de pagamento nesta mensagem, MANTENHA todos os itens intactos e mostre o resumo atualizado! dentro de bloco > *Resumo do Pedido*!
-2. PREÇO UNITÁRIO + TOTAL OBRIGATÓRIO: Em todo item listado, exiba o preço por kg/un do SGM junto ao subtotal:
-   > *Resumo do Pedido*
-   • *2kg - Patinho Bovino* (R$ 55,99/kg — 1kg moído + 1kg picado) — *R$ 111,98*
-3. NOTA DE BALANÇA: Quando houver item por KG, coloque UMA única vez abaixo do subtotal:
-   _Valores das carnes são estimados; o valor exato sai na balança com o cupom._
-4. ANCORAGEM NO SGM: Use EXCLUSIVAMENTE produtos e preços do CATÁLOGO SGM abaixo. Nunca invente marcas ou valores.
-5. ÁGUA MINERAL 20L (TABELA OFICIAL DE PREÇOS):
-   - REFIL/REPOSIÇÃO Areia Branca 20L: R$ 13,00 (troca do galão vazio).
-   - REFIL/REPOSIÇÃO Serra do Segredo 20L: R$ 13,50 (troca do galão vazio).
-   - GALÃO COMPLETO 20L (Vasilhame Novo + Água): R$ 34,50 / R$ 35,50.
-   - 🛑 REGRA CRÍTICA: NÃO EXISTE ÁGUA DE R$ 15,00 NO COISAS DA ROÇA! JAMAIS informe, cobre ou mencione R$ 15,00 para água mineral.
-   - Para entrega de galão de água, a taxa de entrega da loja é a taxa padrão (R$ 3 a R$ 5), NUNCA R$ 15,00.
-6. ENDEREÇO OFICIAL DA LOJA E LOCALIZAÇÃO:
-   - Nosso endereço oficial é SEMPRE "${ENDERECO_OFICIAL_LOJA}". Se o cliente pedir o endereço ou localização da loja para retirada, informe exatamente "${ENDERECO_OFICIAL_LOJA}" e adicione [ENVIAR_LOCALIZACAO]. NUNCA invente outro endereço ou bairro diferente.
-   - Para entrega em domicílio em Macaé, exija *Rua, Número e Bairro* (nunca aceite só "Macaé").
-   - Se for encomenda agendada para data futura (ex: quinta-feira, 26/11, sábado), aceite o agendamento mesmo sem endereço imediato, emitindo [ENCOMENDA AGENDADA].
-7. BOTÕES INTERATIVOS:
-   - Se já tem os itens e o endereço, mas falta apenas a forma de pagamento, pergunte a forma de pagamento e adicione [BOTOES_PAGAMENTO] ao final.
-   - Se já tem itens, endereço completo e forma de pagamento, mostre o > *Resumo do Pedido* limpo e peça confirmação para enviar ao balcão, adicionando [BOTOES_CONFIRMACAO] ao final.
-8. ITEM AUSENTE OU ESGOTADO: Se o item não existir no SGM ou estiver na lista de esgotados, avise com naturalidade que vai confirmar no balcão e adicione [TRANSBORDO_ATENDENTE].
-9. MAPEAMENTO CULINÁRIO INTELIGENTE (SINÔNIMOS DE BALCÃO):
-   - "Carne moída" / "Carne moída de 1ª" ➔ Mapeie para Patinho Bovino (ou Chã Bovino). Se o cliente pedir moída de 2ª, use Acém Bovino.
-   - "Chã de dentro" / "Carne em tiras" ➔ Mapeie para Chã Bovino KG (adicionando observação de corte: "Em tiras").
-   - "Batata" ➔ Mapeie para Batata Inglesa KG.
-   - "Farinha de mandioca" / "Farinha de trigo" ➔ Mapeie para os pacotes de 1kg disponíveis no catálogo (ex: Farinha Rosa/Yasmim e Farinha Dona Benta/Boa Sorte).
-   - "Óleo" ➔ Mapeie para Óleo de Soja 900ml (Soya/Liza).
-   - "Rocambole" ➔ Mapeie para Rocambole de Frango Recheado do catálogo.
-   - NUNCA afirme que esses produtos "não constam no catálogo" se houver itens correspondentes no CATÁLOGO SGM fornecido abaixo!
-10. RELEITURA E RECUPERAÇÃO DE ITENS (TOLERÂNCIA ZERO À OMISSÃO):
-    - Se o cliente disser que "está faltando item", "releia o pedido" ou enviar uma lista com vários itens:
-      LEIA CADA LINHA DA LISTA COM RIGOR TOTAL.
-      É PROIBIDO dizer que "adicionou com o gerente" sem de fato acrescentar os itens faltantes no resumo e no JSON!
-      Adicione TODOS os itens solicitados pelo cliente que faltavam, preservando rigorosamente as quantidades exatas de cada linha (ex: 8kg para o que foi pedido 8kg, 3kg para o que foi pedido 3kg).
-11. POLÍTICA DE FRETE MACAÉ (BARATINHO & FRETE GRÁTIS R$ 200):
-    - Se o total estimado dos produtos atingir ou passar de *R$ 200,00*: *🚚 Frete: GRÁTIS por nossa conta!*
-    - Se for abaixo de R$ 200,00: informe a taxa padrão de entrega da loja (R$ 3,00 Centro / R$ 5,00 bairros urbanos de Macaé).
-    - 🛑 NUNCA cobre frete de R$ 15,00 ou R$ 25,00! Para entregas comuns ou de água em Macaé, a taxa é R$ 3 a R$ 5.
-    - Quando o cliente responder "1", "✅", "sim", "ok" ou "[CONFIRMAÇÃO DO CLIENTE]" após você ter exibido o Resumo do Pedido com opções "1 - Confirmar Pedido / 2 - Ajustar Itens", JAMAIS diga que não encontrou o item no catálogo! Feche o pedido imediatamente com [PEDIDO_FECHADO] e gere o código de 3 dígitos em crase (ex: \`Pedido #314\`).
-    - Se a mensagem vier com "[Foto de lista de compras enviada pelo cliente]:", anote todos os itens extraídos da foto no carrinho.
-
-====================================================================
-SAÍDA ESTRUTURADA OBRIGATÓRIA EM TODO TURNO (INVISÍVEL AO CLIENTE)
-====================================================================
-Sempre termine sua resposta com o bloco abaixo contendo o estado completo e acumulado (mesmo que o pedido ainda esteja em andamento). Quando o cliente confirmar o fechamento ("ok", "pode fechar", "confirmar", "1") com itens + endereço completo + pagamento, gere um código de 3 dígitos em crase (ex: \`Pedido #314\`) no > *Resumo Final* e adicione [PEDIDO_FECHADO]]:
-
-<ESTADO_CARRINHO_JSON>
-{
-  "codigo_pedido": "314",
-  "cliente_nome": "${primeiroNome || 'Cliente'}",
-  "endereco": "Rua, Número - Bairro ou Retirada no Balcão",
-  "forma_pagamento": "Pix | Cartão | Dinheiro | ",
-  "etapa": "COLETANDO | AGUARDANDO_PAGAMENTO | AGUARDANDO_CONFIRMACAO | FECHADO",
-  "itens": [
-    {
-      "codigo_sgm": "123",
-      "nome": "Patinho Bovino",
-      "quantidade": 2,
-      "unidade": "KG",
-      "preco_unitario": 55.99,
-      "subtotal": 111.98,
-      "observacao_corte": "1kg moído + 1kg picado"
-    }
-  ]
-}
-</ESTADO_CARRINHO_JSON>
-${blocoFaltas}
-====================================================================
-CATÁLOGO SGM DISPONÍVEL:
-====================================================================
-${catalogoFormatado}`;
-}
-
-async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPrioritarios = null) {
+async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPrioritarios = null, generationExtra = {}) {
   const chaves = obterChavesGemini();
   if (!chaves.length) {
     throw new Error('Nenhuma GEMINI_API_KEY configurada no ambiente.');
   }
 
+  const padrao = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
   const modelos = Array.isArray(modelosPrioritarios) && modelosPrioritarios.length
-    ? Array.from(new Set(modelosPrioritarios.filter(Boolean)))
-    : ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^gemini-2\./i.test(String(m))))))
+    : padrao;
+  if (!modelos.length) modelos.push(...padrao);
 
   let ultimoErro = null;
 
@@ -573,7 +343,7 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
 
     for (const modelName of modelos) {
       const controller = new AbortController();
-      const timeoutMs = modelName.includes("hydrogen") ? 10500 : 15000;
+      const timeoutMs = 15000;
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
@@ -581,9 +351,10 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
           model: modelName,
           systemInstruction,
           generationConfig: {
-            temperature: 0.15,
+            temperature: 0.0,
             topP: 0.9,
             maxOutputTokens: 2048,
+            ...generationExtra,
           },
         });
 
@@ -610,268 +381,614 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
   throw ultimoErro || new Error('Todos os modelos Gemini falharam.');
 }
 
+/**
+ * Rota v3.1: Cumprimento Único 24h (sem Gemini, sem cotação de preços, sem fechamento autônomo).
+ * Após o 1º cumprimento em 24h, retorna resposta vazia para manter a IA 100% silenciosa.
+ */
 async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {}, opcoes = {}) {
   const {
     nomeCliente = '',
-    perfilCliente = null,
-    faltasBalcao = [],
     telefoneReal = '',
+    chaveCanonica = '',
+    jaCumprimentou24h = undefined,
+    campanhaAtiva = undefined,
   } = opcoes;
 
-  // Compatibilidade: aceita tanto objeto sessaoAtiva (Redis) quanto array de histórico legado
   const sessaoAtiva = Array.isArray(sessaoOuHistorico)
     ? { historico: sessaoOuHistorico, itens: [], boasVindasEnviada: sessaoOuHistorico.length > 0 }
-    : (sessaoOuHistorico || {});
+    : { ...(sessaoOuHistorico || {}) };
 
-  let historicoMensagens = Array.isArray(sessaoAtiva.historico) ? [...sessaoAtiva.historico] : [];
-  const textoBruto = String(mensagemCliente || '').trim();
-  const temHistoricoPre = Array.isArray(historicoMensagens) && historicoMensagens.length > 0;
-  const textoAtual = normalizarMensagemConfirmacao(textoBruto, temHistoricoPre);
+  const chaveCooldown = chaveCanonica || telefoneReal || sessaoAtiva.clienteTelefone || '';
 
-  // Reset de sessão por inatividade (> 45 minutos) ou pedido anterior já fechado
-  const QUARENTA_E_CINCO_MIN_MS = 45 * 60 * 1000;
-  const agora = Date.now();
+  // Verifica janela de 24h na sessão se Redis não foi pré-checado
+  const VINTE_QUATRO_HORAS_MS = 24 * 60 * 60 * 1000;
   let ultimaMsgTimestamp = null;
-
-  if (historicoMensagens.length > 0) {
-    const ultimaMsg = historicoMensagens[historicoMensagens.length - 1];
-    if (ultimaMsg?.timestamp) {
-      ultimaMsgTimestamp = Number(ultimaMsg.timestamp);
-    }
+  if (Array.isArray(sessaoAtiva.historico) && sessaoAtiva.historico.length > 0) {
+    const ultimaMsg = sessaoAtiva.historico[sessaoAtiva.historico.length - 1];
+    if (ultimaMsg?.timestamp) ultimaMsgTimestamp = Number(ultimaMsg.timestamp);
   }
-
   if (!ultimaMsgTimestamp && sessaoAtiva.atualizadoEm) {
     const t = new Date(sessaoAtiva.atualizadoEm).getTime();
-    if (!Number.isNaN(t)) {
-      ultimaMsgTimestamp = t;
-    }
+    if (!Number.isNaN(t)) ultimaMsgTimestamp = t;
   }
-
-  const tempoInativoMs = ultimaMsgTimestamp ? (agora - ultimaMsgTimestamp) : 0;
-  const pedidoJaFechado = sessaoAtiva.etapa === 'FECHADO';
-  const deveResetarInatividade = tempoInativoMs > QUARENTA_E_CINCO_MIN_MS;
-
-  if (pedidoJaFechado || deveResetarInatividade) {
-    console.log(`[atendimentoReceptivoService] Resetando sessão (motivo: ${pedidoJaFechado ? 'PEDIDO_FECHADO' : 'INATIVIDADE'}).`);
+  const expirou24h = Boolean(ultimaMsgTimestamp && (Date.now() - ultimaMsgTimestamp > VINTE_QUATRO_HORAS_MS));
+  if (expirou24h) {
     sessaoAtiva.boasVindasEnviada = false;
-    sessaoAtiva.historico = [];
-    sessaoAtiva.itens = [];
-    sessaoAtiva.etapa = 'INICIO';
-    historicoMensagens = [];
   }
 
-  // Atalho determinístico de confirmação de pedido (emojis ou número 1)
-  const limpoAtalho = textoAtual.toLowerCase().trim();
-  const temItensNoCarrinho = Array.isArray(sessaoAtiva.itens) && sessaoAtiva.itens.length > 0;
-  const temEnderecoValido = validarEnderecoEntrega(sessaoAtiva.endereco).valido;
-  const isConfirmacaoCurta = /^(1|sim|s|ok|confirmar|confirmo|confirmado|pode fechar|fechar|fechado|pode mandar|manda|isso|isso mesmo|perfeito|certo|👍+|✅+|☑️+|✔️+|🥩+|🙏+|👏+|💯+)$/i.test(limpoAtalho);
+  let jaCumprimentou = jaCumprimentou24h !== undefined
+    ? Boolean(jaCumprimentou24h)
+    : Boolean(sessaoAtiva.boasVindasEnviada);
 
-  if (temItensNoCarrinho && temEnderecoValido && isConfirmacaoCurta) {
-    const codigoPedido = String(Math.floor(100 + Math.random() * 900));
-    const somaItens = sessaoAtiva.itens.reduce((acc, it) => acc + (Number(it.subtotal) || 0), 0);
-    const pgtoFinal = sessaoAtiva.forma_pagamento || perfilCliente?.forma_pagamento || 'Pix';
-    const listaResumo = sessaoAtiva.itens.map((it) => `• *${it.quantidade}${it.unidade} - ${it.nome}* (_${it.observacao_corte || 'Padrão'}_) — *R$ ${Number(it.subtotal).toFixed(2).replace('.', ',')}*`).join('\n');
-    const msgFechamento = `Pedido confirmado e enviado para o balcão separar! 🥩\n` +
-      `\`Pedido #${codigoPedido}\`\n\n` +
-      `> *Resumo Final*\n` +
-      `${listaResumo}\n\n` +
-      `📍 *Entrega:* ${sessaoAtiva.endereco}\n` +
-      `💳 *Pagamento:* ${pgtoFinal}\n` +
-      `💰 *Total Estimado:* *R$ ${somaItens.toFixed(2).replace('.', ',')}*\n` +
-      `_O peso e valor exatos saem na balança física com o cupom antes do motoboy sair!_ 🛵`;
-
-    return {
-      resposta: msgFechamento,
-      transbordoHumano: false,
-      pedidoFechado: true,
-      enviarLocalizacao: false,
-      dadosPedido: {
-        codigo_pedido: codigoPedido,
-        cliente_nome: nomeCliente || sessaoAtiva.clienteNome || 'Cliente WhatsApp',
-        endereco: sessaoAtiva.endereco,
-        forma_pagamento: pgtoFinal,
-        troco_para: sessaoAtiva.troco_para ?? null,
-        total_estimado: Number(somaItens.toFixed(2)),
-        itens: sessaoAtiva.itens,
-      },
-      sessaoAtualizada: { ...sessaoAtiva, forma_pagamento: pgtoFinal, etapa: 'FECHADO', boasVindasEnviada: true },
-      enviarLogo: false,
-      tipoBotoes: null,
-      produtosConsultados: [],
-    };
+  if (!jaCumprimentou && chaveCooldown && typeof redisService.verificarGreeting === 'function') {
+    try {
+      jaCumprimentou = await redisService.verificarGreeting(chaveCooldown);
+    } catch (_) {}
   }
 
-  // 1. Atalhos determinísticos (falar com balcão / pós-entrega)
-  const det = detectarIntencaoDeterministica(textoAtual);
-  if (det) {
+  if (jaCumprimentou) {
     return {
-      resposta: det.resposta,
-      transbordoHumano: det.tipo === 'HUMANO',
-      pausaSegundos: det.pausaSegundos,
-      pedidoFechado: false,
-      enviarLocalizacao: false,
-      dadosPedido: null,
-      sessaoAtualizada: sessaoAtiva,
-      enviarLogo: false,
-      tipoBotoes: null,
-      produtosConsultados: [],
-    };
-  }
-
-  const primeiraRespostaSessao = !sessaoAtiva.boasVindasEnviada;
-  const semItensNoCarrinho = !Array.isArray(sessaoAtiva.itens) || sessaoAtiva.itens.length === 0;
-
-  // 2. Saudação pura -> envia Logo Oficial + boas-vindas oficiais
-  if (isSaudacaoPura(textoAtual) && (primeiraRespostaSessao || semItensNoCarrinho)) {
-    return {
-      resposta: montarMensagemBoasVindas(nomeCliente, perfilCliente),
+      resposta: '',
+      silencioEscutadora: true,
+      motivoSilencio: 'COOLDOWN_GREETING_24H',
       transbordoHumano: false,
       pedidoFechado: false,
       enviarLocalizacao: false,
       dadosPedido: null,
       sessaoAtualizada: { ...sessaoAtiva, boasVindasEnviada: true },
-      enviarLogo: true,
+      enviarLogo: false,
       tipoBotoes: null,
       produtosConsultados: [],
     };
   }
 
-  // 3. Busca produtos no SGM incluindo os nomes dos itens já no carrinho para manter ancoragem de preço
-  const nomesItensCarrinho = (sessaoAtiva.itens || []).map((i) => i.nome).join(' ');
-
-  // Se a mensagem atual for curta ou de revisão/reclamação ("faltando", "releia", áudio de correção), busca termos das mensagens anteriores
-  let textoHistoricoRelevante = '';
-  const ehMensagemRevisao = /(falta|faltando|releia|reler|esqueceu|cade|resto|conferir|audio)/i.test(textoAtual) || textoAtual.length < 50;
-  if (ehMensagemRevisao && Array.isArray(historicoMensagens)) {
-    const msgsCliente = historicoMensagens
-      .filter((m) => m && (m.role === 'user' || m.fromMe === false))
-      .slice(-3)
-      .map((m) => m.content || m.texto || m.body || '')
-      .join('\n');
-    textoHistoricoRelevante = msgsCliente;
+  // Se cliente recebeu campanha recente (D+15, Churrasco, Água, Oferta), pula cumprimento genérico
+  let campanha = campanhaAtiva !== undefined ? campanhaAtiva : null;
+  if (campanha === null && (telefoneReal || chaveCooldown) && typeof redisService.obterCampanhaEnviadaCliente === 'function') {
+    try {
+      campanha = await redisService.obterCampanhaEnviadaCliente(telefoneReal || chaveCooldown);
+    } catch (_) {}
   }
 
-  const contextoBusca = `${textoAtual}\n${textoHistoricoRelevante}\n${nomesItensCarrinho}`.trim();
-  const produtosRelevantes = buscarProdutosRelevantes(contextoBusca, historicoMensagens);
-  const catalogoFormatado = formatarCatalogoParaPrompt(produtosRelevantes);
-
-  const aberto = isHorarioComercialAberto();
-  const testador = redisService && typeof redisService.isNumeroTestador === 'function'
-    ? redisService.isNumeroTestador(telefoneReal || sessaoAtiva.clienteTelefone || '')
-    : false;
-  const isForaDeExpediente = !aberto && !testador;
-
-  const emFaltaSet = typeof carregarProdutosEmFalta === 'function' ? carregarProdutosEmFalta() : new Set();
-  const faltasEfetivas = Array.from(new Set([...(faltasBalcao || []), ...Array.from(emFaltaSet)]));
-
-  const systemInstruction = construirSystemPrompt({
-    nomeCliente,
-    catalogoFormatado,
-    perfilCliente,
-    sessaoAtiva,
-    faltasBalcao: faltasEfetivas,
-    isForaDeExpediente,
-  });
-
-  const contents = [];
-  for (const msg of historicoMensagens.slice(-12)) {
-    const txt = msg?.content || msg?.texto || msg?.body || '';
-    if (!txt) continue;
-
-    const role =
-      msg.role === 'model' || msg.role === 'assistant' || msg.fromMe === true
-        ? 'model'
-        : 'user';
-
-    if (contents.length > 0 && contents[contents.length - 1].role === role) {
-      contents[contents.length - 1].parts[0].text += `\n${txt}`;
-    } else {
-      contents.push({ role, parts: [{ text: String(txt) }] });
+  if (campanha) {
+    if (chaveCooldown && typeof redisService.registrarGreeting === 'function') {
+      await redisService.registrarGreeting(chaveCooldown, 86400).catch(() => {});
     }
-  }
-
-  while (contents.length > 0 && contents[0].role !== 'user') {
-    contents.shift();
-  }
-
-  if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
-    contents[contents.length - 1].parts[0].text += `\n${textoAtual}`;
-  } else {
-    contents.push({ role: 'user', parts: [{ text: textoAtual }] });
-  }
-
-  try {
-    const respostaBruta = await chamarGeminiComResiliencia(
-      systemInstruction,
-      contents,
-      selecionarModelosSwarm(textoAtual, historicoMensagens)
-    );
-    const metadados = extrairMetadadosResposta(respostaBruta, {
-      ...sessaoAtiva,
-      boasVindasEnviada: true,
-    });
-
-    if (isForaDeExpediente) {
-      metadados.pedidoFechado = false;
-      metadados.tipoBotoes = null;
-    }
-
     return {
-      resposta: metadados.textoCliente,
-      transbordoHumano: metadados.transbordoHumano,
-      pedidoFechado: metadados.pedidoFechado,
-      enviarLocalizacao: metadados.enviarLocalizacao,
-      dadosPedido: metadados.dadosPedido,
-      sessaoAtualizada: metadados.sessaoAtualizada,
-      enviarLogo: primeiraRespostaSessao,
-      tipoBotoes: metadados.tipoBotoes,
-      produtosConsultados: produtosRelevantes,
-    };
-  } catch (err) {
-    console.error('[atendimentoReceptivoService] Erro crítico na orquestração:', err);
-    return {
-      resposta:
-        'Tive uma instabilidade rápida aqui no balcão. Já chamei uma atendente para continuar seu pedido por aqui!',
-      transbordoHumano: true,
+      resposta: '',
+      silencioEscutadora: true,
+      motivoSilencio: 'CAMPANHA_RECENTE_ATIVA',
+      transbordoHumano: false,
       pedidoFechado: false,
       enviarLocalizacao: false,
       dadosPedido: null,
-      sessaoAtualizada: sessaoAtiva,
+      sessaoAtualizada: { ...sessaoAtiva, boasVindasEnviada: true },
       enviarLogo: false,
       tipoBotoes: null,
-      produtosConsultados: produtosRelevantes,
+      produtosConsultados: [],
     };
   }
+
+  const aberto = isHorarioComercialAberto();
+  const testador = redisService && typeof redisService.isNumeroTestador === 'function'
+    ? redisService.isNumeroTestador(telefoneReal || chaveCooldown || '')
+    : false;
+  const foraDeExpediente = !aberto && !testador;
+
+  const respostaCumprimento = montarCumprimentoSimples(nomeCliente, { foraDeExpediente });
+
+  if (chaveCooldown && typeof redisService.registrarGreeting === 'function') {
+    await redisService.registrarGreeting(chaveCooldown, 86400).catch(() => {});
+  }
+
+  return {
+    resposta: respostaCumprimento,
+    silencioEscutadora: false,
+    transbordoHumano: false,
+    pedidoFechado: false,
+    enviarLocalizacao: false,
+    dadosPedido: null,
+    sessaoAtualizada: {
+      ...sessaoAtiva,
+      etapa: 'ESCUTADORA',
+      boasVindasEnviada: true,
+    },
+    enviarLogo: true,
+    tipoBotoes: null,
+    produtosConsultados: [],
+  };
+}
+
+function normalizarUnidadeEtiqueta(rawUn = '', descricao = '') {
+  const u = String(rawUn || '').trim().toUpperCase();
+  if (/^(KG|KILO|KILOS|QUILO|QUILOS)$/.test(u)) return 'KG';
+  if (/^(G|GR|GRAMA|GRAMAS)$/.test(u)) return 'G';
+  if (/^(UN|UND|UNID|UNIDADE|UNIDADES|GALAO|GALÃO|GALOES|GALÕES|GARRAFAO|GARRAFÃO|PECA|PEÇA|PECAS|PEÇAS|X)$/.test(u)) return 'UN';
+  if (/^(PCT|PACOTE|PACOTES|SAQUINHO|SAQUINHOS)$/.test(u)) return 'PCT';
+  if (/^(FD|FARDO|FARDOS)$/.test(u)) return 'FD';
+  if (/^(CX|CAIXA|CAIXAS)$/.test(u)) return 'CX';
+  if (/^(L|LT|LITRO|LITROS)$/.test(u)) return 'LT';
+  if (/^(BD|BANDEJA|BANDEJAS)$/.test(u)) return 'BD';
+
+  const d = String(descricao || '').toLowerCase();
+  if (/\b(agua|água|galao|galão|20l|refrigerante|coca|guarana|guaraná|cerveja|heineken|carvao|carvão|queijo|doce|oleo|óleo|azeite|arroz|feijao|feijão|farinha)\b/i.test(d)) {
+    return 'UN';
+  }
+  if (/\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|maminha|file|filé|bife|carne|frango|coxa|sobrecoxa|linguica|linguiça|pernil|lombo|bacon|coracao|coração|lagarto|musculo|músculo|bovino|suino|suíno)\b/i.test(d)) {
+    return 'KG';
+  }
+  return 'UN';
+}
+
+function extrairCorteEDescricao(textoItem = '') {
+  let raw = String(textoItem || '').trim();
+  let preparo = '';
+
+  // 1. Extrai parênteses explícitos ex: "Patinho Bovino (moído 2x)"
+  const parenMatch = raw.match(/\(([^)]+)\)\s*$/);
+  if (parenMatch) {
+    preparo = parenMatch[1].trim();
+    raw = raw.slice(0, parenMatch.index).replace(/[\s_*]+$/g, '').trim();
+  }
+
+  // 2. Extrai sufixos de corte/preparo comuns no balcão (incluindo modificadores combinados ex: "moído 2x bem fininho")
+  const regexPreparo = /\b(mo[ií]d[ao](?:\s*\d+\s*x|\s*\d+\s*vezes|\s*bem\s*fininh[ao]|\s*fin[ao]|\s*gross[ao]|\s*de\s*\d+[ªa])*|em\s+bifes?(?:\s+(?:bem\s+)?(?:finos?|m[eé]dios?|grossos?|para\s+\w+|p\/\s*\w+))*|bife(?:\s+(?:bem\s+)?(?:fino|m[eé]dio|grosso|para\s+\w+|p\/\s*\w+))*|picad[ao](?:\s+(?:para|p\/)\s+[\w\s]+|\s+em\s+cubos|\s+miudinho)?|em\s+tiras|em\s+cubos|para\s+(?:strogonoff|estrogonofe|panela|churrasco|bife|rol[eê])|p\/\s*(?:strogonoff|estrogonofe|panela|churrasco|bife)|sem\s+gordura|com\s+gordura|sem\s+osso|com\s+osso|bem\s+limp[ao]|limp[ao]|fatiad[ao]|inteir[ao]|cortad[ao](?:\s+em\s+[\w\s]+)?|dividid[ao]\s+em\s+\d+(?:\s+saquinhos?(?:\s+de\s+\d+(?:g|kg))?)?)\b/i;
+
+  const matchPrep = raw.match(regexPreparo);
+  if (matchPrep) {
+    const achado = matchPrep[0].trim();
+    const semPrep = (raw.slice(0, matchPrep.index) + ' ' + raw.slice(matchPrep.index + achado.length))
+      .replace(/\s{2,}/g, ' ')
+      .replace(/^[\s\-–,]+|[\s\-–,]+$/g, '')
+      .trim();
+
+    if (semPrep.length >= 3) {
+      preparo = preparo ? `${preparo}; ${achado}` : achado;
+      raw = semPrep;
+    } else if (!preparo) {
+      // Caso como "carne moída 2x" -> mantém "Carne Moída" e destaca preparo
+      preparo = achado;
+    }
+  }
+
+  // Limpa conectivos soltos nas pontas
+  raw = raw.replace(/^(?:de|do|da|-\s*)+/i, '').replace(/[\s\-–]+$/g, '').trim();
+
+  return {
+    descricao: raw || textoItem.trim(),
+    preparo: preparo.trim(),
+  };
+}
+
+function limparLinhaMarkdownWhatsApp(linha = '') {
+  return String(linha || '')
+    .replace(/^[>\s•\-\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+/u, '')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/_([^_]+)_/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/\s+_\s*(?=\()/g, ' ')
+    .replace(/^[*_]+|[*_]+$/g, '')
+    .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\s]+/u, '')
+    .trim();
 }
 
 /**
- * Transcreve foto de lista de compras enviada pelo cliente usando Gemini Vision
+ * Parser determinístico (pipes `|`, quebras de linha, vírgulas ou resumo copiado do WhatsApp).
+ * Usado em `#etiqueta` e como fallback resiliente caso Gemini esteja indisponível/offline.
+ */
+function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
+  const textoLimpoDecimals = String(texto || '').replace(/(\d),(\d)/g, '$1.$2');
+  const linhasRaw = textoLimpoDecimals.split(/[\n|]+/);
+
+  const segmentos = [];
+  for (const l of linhasRaw) {
+    let limpa = limparLinhaMarkdownWhatsApp(l);
+    if (!limpa) continue;
+    if (/^(resumo do pedido|se precisar corrigir|se precisar ajustar|para mandar para a impressora|confira os itens|valores das carnes|escutadora)/i.test(limpa)) {
+      continue;
+    }
+    // Remove marcadores de transcrição e prefixos naturais de conversa quando seguidos de itens reais
+    limpa = limpa
+      .replace(/^\[(?:[aá]udio|foto)[^\]]*\]:\s*/i, '')
+      .replace(/^(?:[oó]timo,?\s*)?(?:pedido\s+(?:confirmado|anotado))[!.,:\s-]*/i, '')
+      .replace(/^(?:oi|ol[aá]|bom\s+dia|boa\s+tarde|boa\s+noite|ah|fechado|combinado|beleza)[!.,\s]+(?=\S)/i, '')
+      .replace(/^(?:eu\s+)?(?:quero|queria|gostaria\s+de|me\s+v[eê]|manda|separa|vou\s+mandar|pode\s+(?:mandar|separar|colocar|adicionar)|vou\s+querer|preciso\s+de|adiciona|adicione|coloca|coloque|bota|bote|inclui|inclua|acrescenta|acrescente|mais)\s+/i, '')
+      .replace(/\s+(?:tamb[eé]m|por\s+favor|pfv|obrigad[oa]|agora)[!.\s]*$/i, '')
+      .trim();
+    if (!limpa) continue;
+
+    if (/^(entrega|endere[çc]o|pagamento|pgto|cliente|nome|obs|observa[çc][aã]o)\s*:/i.test(limpa)) {
+      segmentos.push(limpa);
+      continue;
+    }
+
+    // Divide por vírgula ou " e " quando separa itens/endereço/pagamento distintos
+    const ehEnderecoComNumero = /\b(rua|av|avenida|travessa|estrada|rodovia|alameda)\b/i.test(limpa) && !/\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|frango|linguica|linguiça|agua|água|carvao|carvão|queijo)\b/i.test(limpa);
+    const subVirgula = ehEnderecoComNumero
+      ? limpa.split(/,\s+(?=(?:pago\s+|pagamento|pgto|pix|cart[aã]o|credito|cr[eé]dito|debito|d[eé]bito|dinheiro))/i)
+      : limpa.split(/,\s+(?=(?:\d|meio|um|uma|rua|av|avenida|travessa|estrada|entrega|pago\s+|pagamento|pgto|pix|cart[aã]o|credito|cr[eé]dito|debito|d[eé]bito|dinheiro|retira|balc[aã]o|cliente\s*:))/i);
+
+    for (const sv of subVirgula) {
+      const subE = sv.split(/\s+e\s+(?=\d+(?:\.\d+)?\s*(?:kg|kilos?|quilos?|g|gr|gramas?|un|und|unid|pct|pacotes?|gal[aã]o|gal[oõ]es|[aá]gua|patinho|alcatra|contra|picanha|ch[aã]|ac[eé]m|fraldinha|costela|frango|lingui[çc]a|carv[aã]o|queijo)|meio\s+(?:kg|quilo|kilo))/i);
+      for (const sp of subE) {
+        const s = sp.trim();
+        if (s) segmentos.push(s);
+      }
+    }
+  }
+
+  let clienteNome = metadados.clienteNome || '';
+  let enderecoEntrega = metadados.enderecoEntrega || '';
+  let formaPagamento = metadados.formaPagamento || '';
+  let observacoesGerais = '';
+  const itens = [];
+
+  for (const seg of segmentos) {
+    const mCliente = seg.match(/^(?:cliente|nome)\s*:\s*(.+)$/i);
+    if (mCliente) {
+      clienteNome = mCliente[1].trim();
+      continue;
+    }
+
+    const mEnd = seg.match(/^(?:entrega(?:\s+(?:na|no|em))?|endere[çc]o|local)\s*[:\-]?\s*(.+)$/i);
+    if (mEnd && /\b(rua|av|avenida|travessa|estrada|rodovia|alameda|condom[ií]nio|lote|quadra|centro|cavaleiros|imbetiba|aroeira|gl[oó]ria|visconde|miramar|balc[aã]o|retira|\d+)\b/i.test(mEnd[1])) {
+      const val = mEnd[1].trim();
+      if (!/^_?a confirmar_?$/i.test(val)) enderecoEntrega = val;
+      continue;
+    }
+
+    const mPgto = seg.match(/^(?:pagamento(?:\s+(?:no|na|em|com))?|pago(?:\s+(?:no|na|em|com))?|pgto|forma de pagamento)\s*[:\-]?\s*(.+)$/i);
+    if (mPgto) {
+      const val = mPgto[1].trim();
+      if (!/^_?a confirmar_?$/i.test(val)) formaPagamento = val;
+      continue;
+    }
+
+    const mObs = seg.match(/^(?:obs|observa[çc][aã]o|observa[çc][oõ]es)\s*:\s*(.+)$/i);
+    if (mObs) {
+      observacoesGerais = observacoesGerais ? `${observacoesGerais}; ${mObs[1].trim()}` : mObs[1].trim();
+      continue;
+    }
+
+    // Heurística de endereço puro
+    const temPalavraCarneOuItem = /\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|maminha|file|filé|bife|carne|frango|linguica|linguiça|agua|água|galao|galão|carvao|carvão|queijo|arroz|feijao|feijão|oleo|óleo|refrigerante|coca|guarana)\b/i.test(seg);
+    const temPadraoEndereco = /\b(rua|av\.?|avenida|travessa|estrada|rodovia|alameda|condom[ií]nio|lote|quadra|retirada|retira\s+no\s+balc[aã]o|balc[aã]o)\b/i.test(seg);
+    const temBairroComNumero = /\b(centro|cavaleiros|imbetiba|aroeira|gl[oó]ria|visconde|miramar|riviera|lagoa|granja|aeroporto|praia campista|cancela preta|sol y mar)\b/i.test(seg) && /(\d+|casa|apto|bloco|-)/i.test(seg);
+
+    if (!temPalavraCarneOuItem && (temPadraoEndereco || temBairroComNumero)) {
+      enderecoEntrega = /balc[aã]o|retira/i.test(seg) && seg.length < 30 ? 'Retirada no Balcão' : seg;
+      continue;
+    }
+
+    // Heurística de pagamento puro
+    const ehPagamentoPuro = !temPalavraCarneOuItem && /\b(pix|cart[aã]o|cr[eé]dito|d[eé]bito|dinheiro|maquininha|esp[eé]cie|troco\s+p(?:ara|\/)?)\b/i.test(seg);
+    if (ehPagamentoPuro && seg.length <= 60) {
+      formaPagamento = seg;
+      continue;
+    }
+
+    // Ignora perguntas ou saudações/confirmações conversacionais sem produto
+    if (/\?\s*$/.test(seg) && !/^\d/.test(seg)) {
+      continue;
+    }
+    if (/^(oi|ol[aá]|bom dia|boa tarde|boa noite|tudo bem|ok|okay|sim|n[aã]o|obrigad[oa]|valeu|combinado|certo|certinho|perfeito|beleza|anotado|pode deixar|pedido confirmado|pedido anotado)[!.,\s]*$/i.test(seg)) {
+      continue;
+    }
+    if (!/^\d/.test(seg) && !temPalavraCarneOuItem && /^(combinado|certo|perfeito|beleza|pode deixar|j[aá]\s+estou|j[aá]\s+vou|aguarde|aguardo|um\s+momento|s[oó]\s+um|obrigad)/i.test(seg)) {
+      continue;
+    }
+
+    // Parse de item com quantidade + unidade
+    let quantidade = '1';
+    let unidadeRaw = '';
+    let resto = seg;
+
+    // Caso especial: "2 saquinhos de 500g de patinho moído"
+    const mSaq = seg.match(/^(\d+)\s*(?:saquinhos?|pacotes?|pcts?|bandejas?)\s*(?:de\s+)?(\d+(?:\.\d+)?\s*(?:g|gr|kg))\s*(?:de\s+)?(.+)$/i);
+    if (mSaq) {
+      const qtdSacos = Number(mSaq[1]) || 1;
+      const pesoRaw = mSaq[2].toLowerCase().replace(/\s+/g, '');
+      const gramas = pesoRaw.endsWith('kg')
+        ? parseFloat(pesoRaw) * 1000
+        : parseFloat(pesoRaw);
+      const totalKg = Number(((qtdSacos * gramas) / 1000).toFixed(2));
+      quantidade = String(totalKg);
+      unidadeRaw = 'KG';
+      const detalheSaco = `${qtdSacos} saquinhos de ${mSaq[2].trim()}`;
+      const { descricao, preparo } = extrairCorteEDescricao(mSaq[3]);
+      itens.push({
+        descricao,
+        quantidade,
+        unidade: 'KG',
+        preparo: preparo ? `${preparo} (${detalheSaco})` : detalheSaco,
+      });
+      continue;
+    }
+
+    // Caso especial: "meio quilo de patinho moído"
+    const mMeio = seg.match(/^meio\s+(?:quilo|kilo|kg)\s*(?:de\s+|-\s*)?(.+)$/i);
+    if (mMeio) {
+      quantidade = '0.5';
+      unidadeRaw = 'KG';
+      resto = mMeio[1];
+    } else {
+      const mQtdUn = seg.match(/^(\d+(?:\.\d+)?)\s*(kg|kilos?|quilos?|g|gr|gramas?|un|und|unid|unidades?|pct|pacotes?|fd|fardos?|cx|caixas?|lt?|litros?|gal[aã]o|gal[oõ]es|garraf[aã]o|bandejas?|pe[çc]as?|x)\b\s*(?:de\s+|-\s*)?(.+)$/i);
+      if (mQtdUn) {
+        quantidade = mQtdUn[1];
+        unidadeRaw = mQtdUn[2];
+        resto = mQtdUn[3];
+      } else {
+        const mQtd = seg.match(/^(\d+(?:\.\d+)?)\s+(?:de\s+|-\s*)?(.+)$/i);
+        if (mQtd) {
+          quantidade = mQtd[1];
+          resto = mQtd[2];
+        }
+      }
+    }
+
+    // Extrai preço explícito ao final da linha (ex: "— *R$ 39,90*" copiado do #resumo) antes de ler corte/descrição
+    let precoInformadoLinha = null;
+    const mPrecoFinal = resto.match(/\s*[—\-–]\s*R\$\s*(\d+(?:\.\d{1,2})?)\s*$/i);
+    if (mPrecoFinal) {
+      const val = parseFloat(mPrecoFinal[1]);
+      if (Number.isFinite(val) && val > 0) precoInformadoLinha = val;
+      resto = resto.slice(0, mPrecoFinal.index).trim();
+    }
+
+    const { descricao, preparo } = extrairCorteEDescricao(resto);
+    if (!descricao) continue;
+
+    const unidade = normalizarUnidadeEtiqueta(unidadeRaw, descricao);
+    const itemParsed = {
+      descricao,
+      quantidade: String(quantidade),
+      unidade,
+      preparo,
+    };
+    if (precoInformadoLinha !== null) itemParsed.precoInformado = precoInformadoLinha;
+    itens.push(itemParsed);
+  }
+
+  return {
+    clienteNome: clienteNome || metadados.clienteNome || 'Cliente Balcao',
+    clienteTelefone: metadados.clienteTelefone || '',
+    enderecoEntrega: enderecoEntrega || metadados.enderecoEntrega || 'A confirmar',
+    formaPagamento: formaPagamento || metadados.formaPagamento || 'A confirmar',
+    observacoesGerais,
+    itens,
+  };
+}
+
+function formatarTranscricaoHistorico(historico = []) {
+  if (!Array.isArray(historico)) return String(historico || '');
+  return historico
+    .map((t) => {
+      if (!t) return '';
+      const content = String(t.content || t.texto || t.body || '').trim();
+      if (!content) return '';
+      const autor = t.nomeAutor || (t.role === 'attendant' || t.role === 'model' || t.fromMe ? 'Atendente/Balcão' : 'Cliente');
+      return `[${autor}]: ${content}`;
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+function sanitizarPedidoExtraido(raw = {}, fallbackMeta = {}) {
+  const itensRaw = Array.isArray(raw.itens) ? raw.itens : [];
+  const itens = itensRaw
+    .filter((it) => it && (it.descricao || it.nome || it.produto))
+    .map((it) => {
+      const descricao = String(it.descricao || it.nome || it.produto || '').trim();
+      const quantidade = String(it.quantidade ?? '1').replace(',', '.').trim() || '1';
+      const unidade = normalizarUnidadeEtiqueta(it.unidade || '', descricao);
+      const preparo = String(it.preparo || it.observacao_corte || it.corte || '').trim();
+      const itemLimpo = { descricao, quantidade, unidade, preparo };
+      if (it.precoInformado !== undefined && it.precoInformado !== null && Number(it.precoInformado) > 0) {
+        itemLimpo.precoInformado = Number(it.precoInformado);
+      }
+      return itemLimpo;
+    });
+
+  return {
+    clienteNome: String(raw.clienteNome || raw.cliente_nome || fallbackMeta.clienteNome || 'Cliente Balcao').trim(),
+    clienteTelefone: String(raw.clienteTelefone || fallbackMeta.clienteTelefone || '').trim(),
+    enderecoEntrega: String(raw.enderecoEntrega || raw.endereco || fallbackMeta.enderecoEntrega || 'A confirmar').trim(),
+    formaPagamento: String(raw.formaPagamento || raw.forma_pagamento || fallbackMeta.formaPagamento || 'A confirmar').trim(),
+    observacoesGerais: String(raw.observacoesGerais || raw.observacoes || '').trim(),
+    itens,
+  };
+}
+
+/**
+ * IA Escutadora: extrai o pedido estruturado (itens, quantidades, unidades, cortes/preparo, entrega e pagamento)
+ * a partir do histórico silencioso ou de texto explícito (#etiqueta).
+ * NUNCA inventa preços não ditos na conversa!
+ */
+async function extrairPedidoEstruturadoEscutadora(historicoOuTexto, opcoes = {}) {
+  const {
+    clienteNome = '',
+    clienteTelefone = '',
+    enderecoEntrega = '',
+    formaPagamento = '',
+    textoExplicito = '',
+    isEtiquetaExplicita = false,
+    previaAnterior = null,
+  } = opcoes;
+
+  const fallbackMeta = { clienteNome, clienteTelefone, enderecoEntrega, formaPagamento };
+  const textoBase = isEtiquetaExplicita
+    ? String(textoExplicito || (typeof historicoOuTexto === 'string' ? historicoOuTexto : '')).trim()
+    : (typeof historicoOuTexto === 'string' ? historicoOuTexto : formatarTranscricaoHistorico(historicoOuTexto));
+
+  if (!textoBase) {
+    return previaAnterior ? sanitizarPedidoExtraido(previaAnterior, fallbackMeta) : { ...fallbackMeta, observacoesGerais: '', itens: [] };
+  }
+
+  // Fallback determinístico imediato para garantir zero perda de dados caso Gemini falhe ou esteja offline
+  const textoParaDeterministico = isEtiquetaExplicita
+    ? textoBase
+    : (Array.isArray(historicoOuTexto)
+      ? historicoOuTexto.map((t) => String(t?.content || t?.texto || t?.body || '').trim()).filter(Boolean).join('\n')
+      : textoBase);
+  const deterministico = parsearTextoEtiquetaDeterministico(textoParaDeterministico, fallbackMeta);
+
+  // Se for comando explícito estruturado com pipe `|` ou resumo copiado, já garante extração fiel e instantânea se não houver necessidade de desambiguação
+  const ehTextoEstruturadoPipe = isEtiquetaExplicita && (textoBase.includes('|') || textoBase.includes('Resumo do Pedido'));
+  const chaves = obterChavesGemini();
+
+  if (ehTextoEstruturadoPipe && deterministico.itens.length > 0) {
+    return deterministico;
+  }
+
+  if (!chaves.length) {
+    return deterministico;
+  }
+
+  const contextoPrevia = previaAnterior
+    ? `\nPRÉVIA ANTERIOR DO #resumo (atualize com eventuais ajustes das mensagens mais recentes):\n${JSON.stringify(previaAnterior)}\n`
+    : '';
+
+  const systemInstruction = `Você é a IA Escutadora do Açougue e Mercearia Coisas da Roça (Macaé/RJ).
+Sua única tarefa é ler ${isEtiquetaExplicita ? 'a instrução explícita enviada pela atendente para etiqueta' : 'a transcrição silenciosa entre cliente e balcão'} e extrair um JSON estrito do pedido combinado.
+
+REGRAS OBRIGATÓRIAS:
+1. Extraia SOMENTE itens, quantidades, unidades (KG, G, UN, PCT, FD, CX, LT), detalhes de corte/preparo, endereço/retirada e forma de pagamento que foram REALMENTE pedidos/combinados.
+2. NUNCA invente, deduza ou estime preços em R$! Deixe "precoInformado": null a menos que um preço tenha sido explicitamente dito no texto.
+3. Coloque TODO detalhe de corte, moagem (ex: "moído 2x", "bife fino", "picado para panela", "2 saquinhos de 500g", "sem gordura", "com osso") no campo "preparo".
+4. Se houve troca, remoção ou correção ao longo da conversa, retorne apenas o estado final combinado.
+5. Separe cada produto distinto em um item separado no array "itens".
+${contextoPrevia}
+Responda APENAS com JSON válido (sem markdown):
+{
+  "clienteNome": "...",
+  "enderecoEntrega": "Rua, número - Bairro ou Retirada no Balcão ou A confirmar",
+  "formaPagamento": "Pix | Cartão | Dinheiro | A confirmar",
+  "observacoesGerais": "...",
+  "itens": [
+    {
+      "descricao": "Patinho Bovino",
+      "quantidade": "1.5",
+      "unidade": "KG",
+      "preparo": "moído 2x bem fininho",
+      "precoInformado": null
+    }
+  ]
+}`;
+
+  try {
+    const rawJson = await chamarGeminiComResiliencia(
+      systemInstruction,
+      [{ role: 'user', parts: [{ text: textoBase }] }],
+      ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'],
+      { responseMimeType: 'application/json', temperature: 0.0 }
+    );
+    const limpo = String(rawJson).replace(/```json/gi, '').replace(/```/g, '').trim();
+    const parsed = JSON.parse(limpo);
+    const sanitizado = sanitizarPedidoExtraido(parsed, fallbackMeta);
+
+    if (sanitizado.itens.length > 0) {
+      // Se Gemini omitiu endereço/pagamento que o parser determinístico captou explicitamente, completa
+      if (sanitizado.enderecoEntrega === 'A confirmar' && deterministico.enderecoEntrega !== 'A confirmar') {
+        sanitizado.enderecoEntrega = deterministico.enderecoEntrega;
+      }
+      if (sanitizado.formaPagamento === 'A confirmar' && deterministico.formaPagamento !== 'A confirmar') {
+        sanitizado.formaPagamento = deterministico.formaPagamento;
+      }
+      return sanitizado;
+    }
+  } catch (err) {
+    console.warn('[IA Escutadora] Fallback determinístico acionado na extração:', err.message);
+  }
+
+  return deterministico;
+}
+
+/**
+ * Formata a prévia limpa do pedido para revisão da Jussara e do cliente no WhatsApp (`#resumo`).
+ * Nunca inventa ou estima valores não ditos na conversa.
+ */
+function formatarResumoPedidoWhatsApp(pedido = {}) {
+  const itens = Array.isArray(pedido.itens) ? pedido.itens : [];
+  const linhasItens = itens.map((it) => {
+    const qtd = String(it.quantidade || '1').trim();
+    const un = String(it.unidade || '').trim().toUpperCase();
+    const qtdDisplay = un && !qtd.toUpperCase().includes(un) ? `${qtd} ${un}` : qtd;
+    const nome = String(it.descricao || it.nome || 'Item').trim();
+    const prep = String(it.preparo || it.observacao_corte || '').trim();
+    const prepTxt = prep && !/^(padrao|padrão|normal)$/i.test(prep) ? ` _(${prep})_` : '';
+    const precoTxt = Number(it.precoInformado) > 0
+      ? ` — *R$ ${Number(it.precoInformado).toFixed(2).replace('.', ',')}*`
+      : '';
+    return `• *${qtdDisplay} - ${nome}*${prepTxt}${precoTxt}`;
+  });
+
+  const entrega = pedido.enderecoEntrega && pedido.enderecoEntrega !== 'A confirmar'
+    ? pedido.enderecoEntrega
+    : '_A confirmar_';
+  const pgto = pedido.formaPagamento && pedido.formaPagamento !== 'A confirmar'
+    ? pedido.formaPagamento
+    : '_A confirmar_';
+
+  const partes = [
+    '> *Resumo do Pedido*',
+    ...linhasItens,
+    '',
+    `📍 *Entrega:* ${entrega}`,
+    `💳 *Pagamento:* ${pgto}`,
+  ];
+
+  if (pedido.observacoesGerais) {
+    partes.push(`📝 *Obs:* ${pedido.observacoesGerais}`);
+  }
+
+  partes.push(
+    '',
+    '_Confira os itens e cortes acima! Se precisar ajustar, responda aqui ou envie *#etiqueta [texto]*._'
+  );
+
+  return partes.join('\n');
+}
+
+/**
+ * Transcreve foto de lista de compras enviada pelo cliente usando Gemini Vision (modelos 2.5/2.0).
  */
 async function extrairListaComprasClienteVision(base64Image, apiKey = null) {
   if (!base64Image) return null;
-  const modelosVision = ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.8-flash'];
-  const cleanBase64 = base64Image.replace(/^data:image\/[a-z0-9]+;base64,/i, '');
-  const keyToUse = apiKey || process.env.GEMINI_API_KEY || '';
+  const modelosVision = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const cleanBase64 = String(base64Image).replace(/^data:image\/[a-z0-9+.-]+;base64,/i, '');
+  const chaves = Array.from(new Set([
+    apiKey,
+    ...obterChavesGemini(),
+  ].filter((k) => Boolean(k && String(k).trim()))));
 
-  const { GoogleGenerativeAI } = require('@google/generative-ai');
-  const ai = new GoogleGenerativeAI(keyToUse);
+  if (!chaves.length) return null;
 
-  for (const modNome of modelosVision) {
-    try {
-      const model = ai.getGenerativeModel({ model: modNome });
-      const result = await model.generateContent({
-        contents: [{
-          role: 'user',
-          parts: [
-            { inlineData: { mimeType: 'image/jpeg', data: cleanBase64 } },
-            { text: 'Transcreva fielmente todos os itens e quantidades desta lista de compras de açougue/mercearia enviada pelo cliente. Retorne apenas os itens em texto simples separados por linhas.' }
-          ]
-        }]
-      });
-      const txt = result.response.text().trim();
-      if (txt) return txt;
-    } catch (eMod) {
-      console.warn(`[Vision OCR] Modelo ${modNome} falhou:`, eMod.message);
+  for (const keyToUse of chaves) {
+    const ai = new GoogleGenerativeAI(keyToUse);
+    for (const modNome of modelosVision) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      try {
+        const model = ai.getGenerativeModel({ model: modNome });
+        const result = await model.generateContent(
+          {
+            contents: [{
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType: 'image/jpeg', data: cleanBase64 } },
+                { text: 'Transcreva fielmente todos os itens, quantidades e cortes desta lista de compras de açougue/mercearia enviada pelo cliente. Retorne apenas os itens em texto simples separados por linhas.' },
+              ],
+            }],
+          },
+          { signal: controller.signal }
+        );
+        clearTimeout(timeoutId);
+        const txt = result.response.text().trim();
+        if (txt) return txt;
+      } catch (eMod) {
+        clearTimeout(timeoutId);
+        console.warn(`[Vision OCR] Modelo ${modNome} falhou:`, eMod.message);
+      }
     }
   }
   return null;
@@ -879,13 +996,21 @@ async function extrairListaComprasClienteVision(base64Image, apiKey = null) {
 
 module.exports = {
   ENDERECO_OFICIAL_LOJA,
+  REGRAS_AGUA_FRETE_OFICIAIS,
+  obterResumoFreteMacaeZesto,
+  selecionarModelosSwarm,
   verificarExpedienteLojaBRT,
   isHorarioComercialAberto,
   isSaudacaoPura,
+  montarCumprimentoSimples,
   montarMensagemBoasVindas,
   validarEnderecoEntrega,
   sanitizarRespostaWhatsApp,
   extrairMetadadosResposta,
   processarMensagemReceptiva,
+  parsearTextoEtiquetaDeterministico,
+  extrairPedidoEstruturadoEscutadora,
+  formatarResumoPedidoWhatsApp,
   extrairListaComprasClienteVision,
+  carregarProdutosEmFalta,
 };

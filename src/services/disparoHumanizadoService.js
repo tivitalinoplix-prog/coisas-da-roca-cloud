@@ -1,39 +1,107 @@
 /**
  * SERVIÇO DE DISPARO HUMANIZADO & ENGENHARIA ANTI-BAN - COISAS DA ROÇA
  * Açougue e Mercearia Artesanal de Macaé/RJ
- * 
+ *
  * Funcionalidades:
  * 1. Resolução dinâmica de Spintax ({Bom dia|Olá|Oi, tudo bem?})
  * 2. Jitter randômico com delays variáveis de 35s a 75s
  * 3. Pausas automáticas de lote (5 a 8 minutos a cada 25 envios)
  * 4. Trava de janela comercial (08:30-11:30 e 14:00-17:30)
- * 5. Trava diária de teto de disparos (250 a 400/dia)
+ * 5. Trava diária de teto de disparos (250 a 400/dia) persistida no Redis
  * 6. Proteção absoluta de Opt-Out e Contatos Especiais (motoboys/funcionários/parceiros)
- * 7. Respeito ao MODO_TESTE_EXCLUSIVO
+ * 7. Respeito ao MODO_TESTE_EXCLUSIVO e abortamento em tempo real (#parar_disparo)
  */
 
 const fs = require('fs');
 const path = require('path');
 const { pool } = require('../database');
-const { enviarTextoUniversal, enviarImagemUniversal } = require('./whatsappUniversalAdapter');
+const whatsappAdapter = require('./whatsappUniversalAdapter');
+const redisService = require('./redisService');
 
-// Carregar contatos especiais bloqueados para campanhas (raiz do projeto)
+// Fallback hardcoded de segurança com os últimos 8 dígitos da equipe, Diogo, motoboys, suporte e VIP B2B
+const BLOQUEADOS_FALLBACK_ULTIMOS8 = [
+  '97621921', // Balcão ACR (5522997621921)
+  '99766763', // Diogo Farah (5522999766763)
+  '99554125', // Mara Rocha (5522999554125)
+  '99496704', // Mara Marinho (5522999496704)
+  '99959331', // Rosilda (5522999959331)
+  '98548251', // Rosângela (5522998548251)
+  '98315708', // Antônio Açougueiro Didi (5522998315708)
+  '98123102', // Zeca (5522998123102)
+  '97477271', // Taiza Franco (5522997477271)
+  '92762730', // Iasmyn Carvalho (5522992762730)
+  '81133427', // Patrick (5522981133427)
+  '92449963', // Bruno Funcionário ACR (5522992449963)
+  '88154186', // Jussara Balcão (5522988154186)
+  '92676855', // Zé Mário Entregador (5522992676855)
+  '97935518', // Entregador 5518 (5522997935518)
+  '98021154', // Gabriel Souza DAM (5522998021154)
+  '91042115', // Gabriel Fome de Churrasco VIP B2B (5522991042115)
+  '99884222', // Marciano (5522999884222)
+];
+
+function obterCaminhosCandidatosContatos() {
+  return [
+    path.resolve(__dirname, '../../config/contatos_especiais.json'),
+    path.resolve(__dirname, '../../../config/contatos_especiais.json'),
+    path.resolve(process.cwd(), 'config/contatos_especiais.json'),
+    path.resolve(process.cwd(), 'app/config/contatos_especiais.json'),
+  ];
+}
+
+// Carregar contatos especiais bloqueados para campanhas (suporta estrutura local e container cloud)
 function carregarContatosBloqueados() {
-  const contatosEspeciaisPath = path.join(__dirname, '..', '..', '..', 'config', 'contatos_especiais.json');
-  if (fs.existsSync(contatosEspeciaisPath)) {
+  const bloqueadosSet = new Set();
+
+  for (const candidatoPath of obterCaminhosCandidatosContatos()) {
+    if (!fs.existsSync(candidatoPath)) continue;
     try {
-      const data = JSON.parse(fs.readFileSync(contatosEspeciaisPath, 'utf-8'));
-      // Bloqueia qualquer contato marcado com auto_responder === false ou do tipo ADMIN/FUNCIONARIO/PARCEIRO_B2B/SUPORTE_TI
-      return Object.keys(data).filter(tel => data[tel].auto_responder === false || data[tel].tipo !== 'TESTE');
+      const data = JSON.parse(fs.readFileSync(candidatoPath, 'utf-8'));
+      for (const [tel, info] of Object.entries(data || {})) {
+        if (info && (info.auto_responder === false || info.tipo !== 'TESTE')) {
+          const digits = String(tel || '').replace(/\D/g, '');
+          if (digits) bloqueadosSet.add(digits);
+        }
+      }
+      break;
     } catch (e) {
-      console.warn('Aviso: erro ao ler contatos_especiais.json:', e.message);
+      console.warn(`Aviso: erro ao ler ${candidatoPath}:`, e.message);
     }
   }
-  return [];
+
+  for (const u8 of BLOQUEADOS_FALLBACK_ULTIMOS8) {
+    const jaTem = Array.from(bloqueadosSet).some((d) => d.length >= 8 && d.slice(-8) === u8);
+    if (!jaTem) {
+      bloqueadosSet.add(`55229${u8}`);
+    }
+  }
+
+  return Array.from(bloqueadosSet);
+}
+
+function isContatoBloqueadoCampanha(telefone, contatosBloqueados = null) {
+  const cleanPhone = String(telefone || '').replace(/\D/g, '');
+  if (!cleanPhone) return false;
+
+  const ultimos8Alvo = cleanPhone.length >= 8 ? cleanPhone.slice(-8) : '';
+  if (ultimos8Alvo && BLOQUEADOS_FALLBACK_ULTIMOS8.includes(ultimos8Alvo)) {
+    return true;
+  }
+
+  const lista = Array.isArray(contatosBloqueados) ? contatosBloqueados : carregarContatosBloqueados();
+  for (const item of lista) {
+    const bloqueadoDigits = String(item || '').replace(/\D/g, '');
+    if (!bloqueadoDigits) continue;
+    if (bloqueadoDigits === cleanPhone) return true;
+    if (ultimos8Alvo && bloqueadoDigits.length >= 8 && bloqueadoDigits.slice(-8) === ultimos8Alvo) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
@@ -69,10 +137,10 @@ function isJanelaComercialPermitida() {
   const minutosTotais = horaLocal * 60 + minutoUtc;
 
   const inicioManha = 8 * 60 + 30; // 08:30
-  const fimManha = 11 * 60 + 30;   // 11:30
+  const fimManha = 11 * 60 + 30; // 11:30
 
-  const inicioTarde = 14 * 60;      // 14:00
-  const fimTarde = 17 * 60 + 30;    // 17:30
+  const inicioTarde = 14 * 60; // 14:00
+  const fimTarde = 17 * 60 + 30; // 17:30
 
   const dentroManha = minutosTotais >= inicioManha && minutosTotais <= fimManha;
   const dentroTarde = minutosTotais >= inicioTarde && minutosTotais <= fimTarde;
@@ -80,10 +148,10 @@ function isJanelaComercialPermitida() {
   return dentroManha || dentroTarde;
 }
 
-// Contador diário em memória
+// Contador diário em memória (fallback e leitura síncrona legada)
 let contadorDisparosHoje = {
   data: new Date().toDateString(),
-  total: 0
+  total: 0,
 };
 
 function incrementarContadorDiario() {
@@ -105,6 +173,36 @@ function obterTotalDisparosHoje() {
   return contadorDisparosHoje.total;
 }
 
+async function incrementarContadorDiarioPersistido() {
+  const ramTotal = incrementarContadorDiario();
+  if (typeof redisService?.incrementarDisparosDiaRedis === 'function') {
+    try {
+      const redisTotal = Number(await redisService.incrementarDisparosDiaRedis(1)) || 0;
+      const sincronizado = Math.max(ramTotal, redisTotal);
+      contadorDisparosHoje.total = sincronizado;
+      return sincronizado;
+    } catch (err) {
+      console.warn('[Disparo Humanizado] Falha ao incrementar contador no Redis:', err.message);
+    }
+  }
+  return ramTotal;
+}
+
+async function obterTotalDisparosHojePersistido() {
+  const ramTotal = obterTotalDisparosHoje();
+  if (typeof redisService?.obterDisparosDiaRedis === 'function') {
+    try {
+      const redisTotal = Number(await redisService.obterDisparosDiaRedis()) || 0;
+      const sincronizado = Math.max(ramTotal, redisTotal);
+      contadorDisparosHoje.total = sincronizado;
+      return sincronizado;
+    } catch (err) {
+      console.warn('[Disparo Humanizado] Falha ao ler contador do Redis:', err.message);
+    }
+  }
+  return ramTotal;
+}
+
 /**
  * Personaliza a mensagem com o primeiro nome do cliente e rodapé de opt-out
  */
@@ -119,7 +217,7 @@ function formatarMensagemParaCliente(templateSpintax, nomeCliente) {
   }
 
   // 1. Substitui {nome} ANTES do processador de spintax
-  let textoPersonalizado = templateSpintax.replace(/\{nome\}/gi, primeiroNome);
+  const textoPersonalizado = String(templateSpintax || '').replace(/\{nome\}/gi, primeiroNome);
 
   // 2. Resolve todas as variações de Spintax
   let textoResolvido = resolverSpintax(textoPersonalizado);
@@ -136,8 +234,14 @@ function formatarMensagemParaCliente(templateSpintax, nomeCliente) {
 /**
  * Envia uma mensagem individual respeitando todas as regras de proteção
  */
-async function enviarMensagemIndividualHumanizada({ telefone, nome, templateSpintax, imagemBase64OuUrl = null, origemCampanha = 'GERAL' }) {
-  const cleanPhone = String(telefone).replace(/[^0-9]/g, '');
+async function enviarMensagemIndividualHumanizada({
+  telefone,
+  nome,
+  templateSpintax,
+  imagemBase64OuUrl = null,
+  origemCampanha = 'GERAL',
+}) {
+  const cleanPhone = String(telefone || '').replace(/[^0-9]/g, '');
   if (!cleanPhone || cleanPhone.length < 10) {
     return { sucesso: false, motivo: 'TELEFONE_INVALIDO' };
   }
@@ -146,16 +250,16 @@ async function enviarMensagemIndividualHumanizada({ telefone, nome, templateSpin
   const modoTeste = process.env.MODO_TESTE_EXCLUSIVO === 'true';
   const telefonesTestadores = (process.env.TELEFONES_TESTADORES || '5522998586180')
     .split(',')
-    .map(t => t.trim().replace(/[^0-9]/g, ''));
+    .map((t) => t.trim().replace(/[^0-9]/g, ''));
 
-  if (modoTeste && !telefonesTestadores.includes(cleanPhone)) {
+  if (modoTeste && !telefonesTestadores.some((t) => t && (t === cleanPhone || (t.length >= 8 && cleanPhone.slice(-8) === t.slice(-8))))) {
     console.log(`🔒 [Disparo Humanizado] Disparo para ${cleanPhone} bloqueado por MODO_TESTE_EXCLUSIVO.`);
     return { sucesso: false, motivo: 'MODO_TESTE_ATIVO' };
   }
 
   // 2. Verificação de Contatos Especiais Bloqueados (motoboys, suporte, parceiros B2B, equipe)
   const contatosBloqueados = carregarContatosBloqueados();
-  if (contatosBloqueados.includes(cleanPhone)) {
+  if (isContatoBloqueadoCampanha(cleanPhone, contatosBloqueados)) {
     console.log(`👤 [Disparo Humanizado] ${cleanPhone} é contato interno/parceiro especial. Disparo bloqueado com sucesso!`);
     return { sucesso: false, motivo: 'CONTATO_ESPECIAL_BLOQUEADO' };
   }
@@ -165,27 +269,40 @@ async function enviarMensagemIndividualHumanizada({ telefone, nome, templateSpin
 
   try {
     console.log(`📤 [Disparo Humanizado] Enviando para ${nome || 'Cliente'} (${cleanPhone})...`);
-    const retorno = (imagemBase64OuUrl && typeof enviarImagemUniversal === 'function')
-      ? await enviarImagemUniversal(cleanPhone, imagemBase64OuUrl, textoFinal)
-      : await enviarTextoUniversal(cleanPhone, textoFinal);
+    const retorno =
+      imagemBase64OuUrl && typeof whatsappAdapter?.enviarImagemUniversal === 'function'
+        ? await whatsappAdapter.enviarImagemUniversal(cleanPhone, imagemBase64OuUrl, textoFinal)
+        : await whatsappAdapter.enviarTextoUniversal(cleanPhone, textoFinal);
 
-    incrementarContadorDiario();
+    await incrementarContadorDiarioPersistido();
+
+    if (typeof redisService?.marcarCampanhaEnviadaCliente === 'function') {
+      await redisService.marcarCampanhaEnviadaCliente(cleanPhone, origemCampanha).catch((e) => {
+        console.warn('Aviso marcarCampanhaEnviadaCliente:', e.message);
+      });
+    }
 
     // Atualiza metadados no Supabase
-    await pool.query(
-      `UPDATE clientes 
-       SET ultima_notificacao = NOW(),
-           total_notificacoes = COALESCE(total_notificacoes, 0) + 1
-       WHERE telefone = $1;`,
-      [cleanPhone]
-    ).catch(e => console.warn('Aviso update cliente:', e.message));
+    if (pool && typeof pool.query === 'function') {
+      await pool
+        .query(
+          `UPDATE clientes 
+           SET ultima_notificacao = NOW(),
+               total_notificacoes = COALESCE(total_notificacoes, 0) + 1
+           WHERE telefone = $1;`,
+          [cleanPhone]
+        )
+        .catch((e) => console.warn('Aviso update cliente:', e.message));
 
-    // Registra na tabela de conversas para histórico
-    await pool.query(
-      `INSERT INTO conversas (cliente_telefone, nome_cliente, mensagem_cliente, tipo_mensagem, resposta_ia, tempo_resposta_ms, criado_em)
-       VALUES ($1, $2, $3, 'texto', $4, 0, NOW());`,
-      [cleanPhone, nome, `[CAMPANHA: ${origemCampanha}]`, textoFinal]
-    ).catch(e => console.warn('Aviso insert conversa:', e.message));
+      // Registra na tabela de conversas para histórico
+      await pool
+        .query(
+          `INSERT INTO conversas (cliente_telefone, nome_cliente, mensagem_cliente, tipo_mensagem, resposta_ia, tempo_resposta_ms, criado_em)
+           VALUES ($1, $2, $3, 'texto', $4, 0, NOW());`,
+          [cleanPhone, nome, `[CAMPANHA: ${origemCampanha}]`, textoFinal]
+        )
+        .catch((e) => console.warn('Aviso insert conversa:', e.message));
+    }
 
     return { sucesso: true, retorno };
   } catch (err) {
@@ -198,14 +315,24 @@ async function enviarMensagemIndividualHumanizada({ telefone, nome, templateSpin
  * Executa uma campanha segmentada para uma Coorte específica
  */
 async function executarCampanhaCoorte({
-  tipoCoorte,          // 'REATIVACAO_D15', 'CHURRASCO_SEXTA', 'DIA_A_DIA', 'AGUA_20L'
+  tipoCoorte, // 'REATIVACAO_D15', 'CHURRASCO_SEXTA', 'DIA_A_DIA', 'AGUA_20L', 'OFERTA_RELAMPAGO_CHEFE'
   templateSpintax,
-  limiteDisparos = 250, // Padrão seguro na rampa de aquecimento
-  forcarHorario = false // true apenas para testes manuais
-}) {
+  imagemBase64OuUrl = null,
+  limiteDisparos,
+  limiteEnvios,
+  forcarHorario = false, // true apenas para testes manuais
+} = {}) {
+  const limiteEfetivo = Math.min(Math.max(Number(limiteDisparos ?? limiteEnvios ?? 250) || 250, 1), 400);
+
+  if (typeof redisService?.definirAbortarCampanha === 'function') {
+    await redisService.definirAbortarCampanha(false).catch(() => {});
+  }
+
+  const totalHojeInicio = await obterTotalDisparosHojePersistido();
+
   console.log('======================================================================');
   console.log(`📢 INICIANDO DISPARO HUMANIZADO - COORTE: ${tipoCoorte}`);
-  console.log(`🎯 Meta do Lote: ${limiteDisparos} clientes | Teto Hoje: ${obterTotalDisparosHoje()}`);
+  console.log(`🎯 Meta do Lote: ${limiteEfetivo} clientes | Teto Hoje: ${totalHojeInicio}/400`);
   console.log('======================================================================');
 
   if (!forcarHorario && !isJanelaComercialPermitida()) {
@@ -215,7 +342,7 @@ async function executarCampanhaCoorte({
 
   // 1. Consulta clientes elegíveis no Supabase de acordo com a Coorte
   let querySql = '';
-  let queryParams = [limiteDisparos];
+  const queryParams = [limiteEfetivo];
 
   if (tipoCoorte === 'REATIVACAO_D15') {
     querySql = `
@@ -263,31 +390,76 @@ async function executarCampanhaCoorte({
   console.log(`📦 Encontrados ${clientes.length} clientes elegíveis para a Coorte ${tipoCoorte}.`);
 
   if (clientes.length === 0) {
-    return { executado: true, totalEnviados: 0, mensagem: 'Nenhum cliente elegível pendente no momento.' };
+    return {
+      executado: true,
+      abortado: false,
+      coorte: tipoCoorte,
+      enviados: 0,
+      falhas: 0,
+      totalEnviados: 0,
+      totalHoje: await obterTotalDisparosHojePersistido(),
+      mensagem: 'Nenhum cliente elegível pendente no momento.',
+    };
   }
 
   let enviados = 0;
   let falhas = 0;
 
+  async function checarAbortoCampanha() {
+    if (typeof redisService?.verificarAbortarCampanha !== 'function') return null;
+    const deveAbortar = await redisService.verificarAbortarCampanha().catch(() => false);
+    if (!deveAbortar) return null;
+    const totalHojeAborto = await obterTotalDisparosHojePersistido();
+    console.log(`🛑 [Disparo Humanizado] Campanha ${tipoCoorte} abortada via #parar_disparo!`);
+    return {
+      executado: true,
+      abortado: true,
+      coorte: tipoCoorte,
+      enviados,
+      falhas,
+      totalHoje: totalHojeAborto,
+    };
+  }
+
   for (let i = 0; i < clientes.length; i++) {
     const c = clientes[i];
 
+    // Trava de abortamento em tempo real (#parar_disparo)
+    const resultadoAborto = await checarAbortoCampanha();
+    if (resultadoAborto) return resultadoAborto;
+
     // Trava de segurança: limite diário global
-    if (obterTotalDisparosHoje() >= 400) {
+    if ((await obterTotalDisparosHojePersistido()) >= 400) {
       console.log('🛑 Limite máximo diário de segurança (400 mensagens) atingido. Interrompendo fila do dia.');
       break;
     }
 
-    // A) Envio individual com personalização
+    // A) Envio individual com personalização e imagem opcional
     const resultado = await enviarMensagemIndividualHumanizada({
       telefone: c.telefone,
       nome: c.nome,
       templateSpintax,
-      origemCampanha: tipoCoorte
+      imagemBase64OuUrl,
+      origemCampanha: tipoCoorte,
     });
 
-    if (resultado.sucesso) enviados++;
-    else falhas++;
+    if (resultado.sucesso) {
+      enviados++;
+    } else {
+      falhas++;
+      if (
+        resultado.motivo === 'CONTATO_ESPECIAL_BLOQUEADO' ||
+        resultado.motivo === 'MODO_TESTE_ATIVO' ||
+        resultado.motivo === 'TELEFONE_INVALIDO'
+      ) {
+        continue;
+      }
+    }
+
+    if (i < clientes.length - 1) {
+      const abortoAntesPausa = await checarAbortoCampanha();
+      if (abortoAntesPausa) return abortoAntesPausa;
+    }
 
     // B) Pausa Longa de Balcão a cada 25 mensagens (entre 5 e 8 minutos)
     if (enviados > 0 && enviados % 25 === 0 && i < clientes.length - 1) {
@@ -305,17 +477,20 @@ async function executarCampanhaCoorte({
     }
   }
 
+  const totalHojeFinal = await obterTotalDisparosHojePersistido();
+
   console.log('======================================================================');
   console.log(`🎉 CAMPANHA ${tipoCoorte} FINALIZADA!`);
-  console.log(`✅ Total Enviados: ${enviados} | ⚠️ Falhas/Bloqueios: ${falhas} | Total Hoje: ${obterTotalDisparosHoje()}`);
+  console.log(`✅ Total Enviados: ${enviados} | ⚠️ Falhas/Bloqueios: ${falhas} | Total Hoje: ${totalHojeFinal}`);
   console.log('======================================================================');
 
   return {
     executado: true,
+    abortado: false,
     coorte: tipoCoorte,
     enviados,
     falhas,
-    totalHoje: obterTotalDisparosHoje()
+    totalHoje: totalHojeFinal,
   };
 }
 
@@ -325,5 +500,8 @@ module.exports = {
   formatarMensagemParaCliente,
   enviarMensagemIndividualHumanizada,
   executarCampanhaCoorte,
-  obterTotalDisparosHoje
+  obterTotalDisparosHoje,
+  obterTotalDisparosHojePersistido,
+  carregarContatosBloqueados,
+  isContatoBloqueadoCampanha,
 };

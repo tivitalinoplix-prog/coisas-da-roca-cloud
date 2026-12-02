@@ -23,6 +23,10 @@ const LOJA_PADRAO_LOCALIZACAO = {
 function normalizarJid(jidOrPhone) {
   if (!jidOrPhone) return '';
   const str = String(jidOrPhone).trim();
+  if (/^lid:/i.test(str)) {
+    const lidDigits = str.replace(/^lid:/i, '').split('@')[0].replace(/[^0-9]/g, '');
+    return lidDigits ? `${lidDigits}@lid` : str;
+  }
   if (/@lid/i.test(str) || /@s\.whatsapp\.net/i.test(str) || /@g\.us/i.test(str)) {
     return str;
   }
@@ -34,8 +38,8 @@ function normalizarJid(jidOrPhone) {
 function formatarDestinoGateway(target) {
   const raw = String(target || '').trim();
   if (!raw) return '';
-  if (/@lid/i.test(raw)) {
-    const lidDigits = raw.split('@')[0].replace(/[^0-9]/g, '');
+  if (/@lid/i.test(raw) || /^lid:/i.test(raw)) {
+    const lidDigits = raw.replace(/^lid:/i, '').split('@')[0].replace(/[^0-9]/g, '');
     return lidDigits ? `${lidDigits}@lid` : raw;
   }
   return raw.replace(/@s\.whatsapp\.net|@c\.us/gi, '').replace(/[^0-9]/g, '');
@@ -44,8 +48,8 @@ function formatarDestinoGateway(target) {
 function extrairChaveSessao(target) {
   const raw = String(target || '').trim();
   if (!raw) return '';
-  if (/@lid/i.test(raw)) {
-    const lidDigits = raw.split('@')[0].replace(/[^0-9]/g, '');
+  if (/@lid/i.test(raw) || /^lid:/i.test(raw)) {
+    const lidDigits = raw.replace(/^lid:/i, '').split('@')[0].replace(/[^0-9]/g, '');
     return lidDigits ? `lid:${lidDigits}` : '';
   }
   return raw.replace(/@s\.whatsapp\.net|@c\.us/gi, '').replace(/[^0-9]/g, '');
@@ -237,7 +241,7 @@ async function enviarTextoUniversal(telefone, texto) {
 /**
  * Envia imagem (base64 ou URL) com fallback automático para texto caso a imagem falhe.
  */
-async function enviarImagemUniversal(telefone, base64OuUrl, caption = '') {
+async function enviarImagemUniversal(telefone, base64OuUrl, caption = '', opcoes = {}) {
   const destino = formatarDestinoGateway(telefone);
   if (!destino) return null;
   if (!base64OuUrl) {
@@ -245,14 +249,21 @@ async function enviarImagemUniversal(telefone, base64OuUrl, caption = '') {
   }
 
   if (GATEWAY_TYPE === 'WAPI' && WAPI_INSTANCE_ID && WAPI_TOKEN) {
-    const publicBase = (process.env.PUBLIC_URL || 'https://coisasdaroca-core-production.up.railway.app').replace(/\/$/, '');
-    const candidatos = /^https?:\/\//i.test(base64OuUrl)
-      ? [base64OuUrl]
-      : [
-          `${publicBase}/assets/logo_coisas_da_roca.jpg`,
-          base64OuUrl,
-          String(base64OuUrl).replace(/^data:image\/[a-z0-9+.-]+;base64,/i, ''),
-        ];
+    const rawImg = String(base64OuUrl).trim();
+    const candidatosSet = new Set();
+    if (/^https?:\/\//i.test(rawImg)) {
+      candidatosSet.add(rawImg);
+    } else {
+      const semPrefixo = rawImg.replace(/^data:image\/[a-z0-9+.-]+;base64,/i, '');
+      const comPrefixoDataUri = /^data:image\//i.test(rawImg) ? rawImg : `data:image/jpeg;base64,${semPrefixo}`;
+      candidatosSet.add(rawImg);
+      candidatosSet.add(comPrefixoDataUri);
+      candidatosSet.add(semPrefixo);
+    }
+    if (opcoes && typeof opcoes === 'object' && opcoes.fallbackUrl) {
+      candidatosSet.add(String(opcoes.fallbackUrl).trim());
+    }
+    const candidatos = Array.from(candidatosSet).filter(Boolean);
 
     for (const imgPayload of candidatos) {
       const controller = new AbortController();
@@ -514,11 +525,105 @@ async function baixarMidiaWAPI(mediaObj, tipo = 'audio') {
   }
 }
 
-function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null) {
+function unwrapObjetoMensagemEditada(msgObj = {}, depth = 0) {
+  if (!msgObj || typeof msgObj !== 'object' || depth > 5) return null;
+  if (msgObj.editedMessage) {
+    const interno = msgObj.editedMessage.message || msgObj.editedMessage;
+    return unwrapObjetoMensagemEditada(interno, depth + 1) || interno;
+  }
+  if (msgObj.protocolMessage?.editedMessage) {
+    const interno = msgObj.protocolMessage.editedMessage.message || msgObj.protocolMessage.editedMessage;
+    return unwrapObjetoMensagemEditada(interno, depth + 1) || interno;
+  }
+  return msgObj;
+}
+
+function extrairEnvelopeEditado(rawMsg = {}, reqBody = {}) {
+  const editedInnerDireto =
+    rawMsg.editedMessage?.message?.protocolMessage?.editedMessage ||
+    rawMsg.editedMessage?.message ||
+    rawMsg.protocolMessage?.editedMessage ||
+    reqBody.data?.message?.editedMessage?.message?.protocolMessage?.editedMessage ||
+    reqBody.data?.message?.editedMessage?.message ||
+    reqBody.data?.message?.protocolMessage?.editedMessage ||
+    reqBody.data?.update?.message?.editedMessage?.message?.protocolMessage?.editedMessage ||
+    reqBody.data?.update?.message?.editedMessage?.message ||
+    reqBody.data?.update?.message?.protocolMessage?.editedMessage ||
+    reqBody.update?.message?.editedMessage ||
+    (typeof reqBody.editedMessage === 'object' ? (reqBody.editedMessage.message || reqBody.editedMessage) : null) ||
+    null;
+
+  const prot =
+    rawMsg?.protocolMessage ||
+    rawMsg?.editedMessage?.message?.protocolMessage ||
+    reqBody.data?.message?.protocolMessage ||
+    reqBody.data?.message?.editedMessage?.message?.protocolMessage ||
+    reqBody.data?.update?.message?.protocolMessage ||
+    null;
+
+  const protoEhEdicao = Boolean(prot && (prot.editedMessage || prot.type === 14 || prot.type === 'MESSAGE_EDIT'));
+  const isEdited = Boolean(
+    editedInnerDireto ||
+    protoEhEdicao ||
+    reqBody.isEdited === true ||
+    reqBody.event === 'webhookEdited' ||
+    reqBody.event === 'message.edited' ||
+    (typeof reqBody.editedMessage === 'string' && reqBody.editedMessage.trim())
+  );
+
+  const innerMessage = editedInnerDireto
+    ? (unwrapObjetoMensagemEditada(editedInnerDireto) || editedInnerDireto)
+    : null;
+
+  const editedTargetId =
+    prot?.key?.id ||
+    rawMsg?.editedMessage?.key?.id ||
+    reqBody.editedMessageId ||
+    reqBody.originalMessageId ||
+    null;
+
+  return { isEdited, innerMessage, editedTargetId };
+}
+
+function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, depth = 0) {
+  if (depth <= 5) {
+    const nested =
+      msgContent?.editedMessage?.message?.protocolMessage?.editedMessage ||
+      msgContent?.editedMessage?.message ||
+      msgContent?.editedMessage ||
+      msgContent?.protocolMessage?.editedMessage ||
+      null;
+    if (nested) {
+      if (typeof nested === 'string' && nested.trim()) return nested.trim();
+      const txtNested = extrairTextoDePayload(nested, {}, nested?.imageMessage || imageObj, depth + 1);
+      if (txtNested) return txtNested;
+    }
+    if (depth === 0 && reqBody?.editedMessage) {
+      if (typeof reqBody.editedMessage === 'string' && reqBody.editedMessage.trim()) {
+        return reqBody.editedMessage.trim();
+      }
+      if (typeof reqBody.editedMessage === 'object') {
+        const inner = reqBody.editedMessage.message || reqBody.editedMessage;
+        const txtBodyEdit = extrairTextoDePayload(inner, {}, inner?.imageMessage || imageObj, depth + 1);
+        if (txtBodyEdit) return txtBodyEdit;
+      }
+    }
+    if (depth === 0 && reqBody?.data?.update?.message) {
+      const txtUpd = extrairTextoDePayload(
+        reqBody.data.update.message,
+        {},
+        reqBody.data.update.message?.imageMessage || imageObj,
+        depth + 1
+      );
+      if (txtUpd) return txtUpd;
+    }
+  }
+
   return (
     msgContent.extendedTextMessage?.text ||
     msgContent.conversation ||
     msgContent.text?.message ||
+    (typeof msgContent.text === 'string' ? msgContent.text : '') ||
     msgContent.buttonsResponseMessage?.selectedDisplayText ||
     msgContent.buttonsResponseMessage?.selectedButtonId ||
     msgContent.templateButtonReplyMessage?.selectedDisplayText ||
@@ -526,6 +631,8 @@ function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null) {
     msgContent.listResponseMessage?.title ||
     msgContent.listResponseMessage?.singleSelectReply?.selectedRowId ||
     imageObj?.caption ||
+    reqBody.editedText ||
+    reqBody.newText ||
     reqBody.body ||
     reqBody.text ||
     (typeof reqBody.message === 'string' ? reqBody.message : '') ||
@@ -542,15 +649,20 @@ async function normalizarPayloadWebhook(reqBody) {
     !reqBody.msg &&
     !reqBody.body &&
     !reqBody.text &&
-    !reqBody.msgContent
+    !reqBody.msgContent &&
+    !reqBody.editedMessage &&
+    !reqBody.data?.update?.message
   ) {
     return null;
   }
 
   if (
     reqBody.event === 'webhookReceived' ||
+    reqBody.event === 'webhookEdited' ||
+    reqBody.event === 'message.edited' ||
     reqBody.instanceId ||
     reqBody.msgContent ||
+    reqBody.editedMessage ||
     reqBody.connectedPhone
   ) {
     const rawChatId = String(reqBody.chat?.id || reqBody.remoteJid || reqBody.chatId || '');
@@ -563,7 +675,7 @@ async function normalizarPayloadWebhook(reqBody) {
       return null;
     }
 
-    if (reqBody.fromApi || reqBody.data?.fromApi || reqBody.data?.key?.fromApi) {
+    if (reqBody.fromApi || reqBody.key?.fromApi || reqBody.data?.fromApi || reqBody.data?.key?.fromApi) {
       return null;
     }
 
@@ -588,9 +700,18 @@ async function normalizarPayloadWebhook(reqBody) {
     const messageId =
       reqBody.messageId || reqBody.msgId || reqBody.id || reqBody.data?.key?.id || null;
 
-    const msgContent = reqBody.msgContent || reqBody.message || reqBody.msg || {};
-    const imageObj = msgContent.imageMessage || reqBody.data?.message?.imageMessage || null;
-    const audioObj = msgContent.audioMessage || reqBody.data?.message?.audioMessage || null;
+    const rawMsg = reqBody.msgContent || reqBody.message || reqBody.msg || {};
+    const editInfo = extrairEnvelopeEditado(rawMsg, reqBody);
+    const msgContent = editInfo.innerMessage || rawMsg;
+    const imageObj = msgContent.imageMessage || rawMsg.imageMessage || reqBody.data?.message?.imageMessage || null;
+    const audioObj =
+      msgContent.audioMessage ||
+      msgContent.pttMessage ||
+      rawMsg.audioMessage ||
+      rawMsg.pttMessage ||
+      reqBody.data?.message?.audioMessage ||
+      reqBody.data?.message?.pttMessage ||
+      null;
     const text = extrairTextoDePayload(msgContent, reqBody, imageObj);
 
     const isAudio = Boolean(audioObj || reqBody.isAudio || ['audio', 'ptt'].includes(reqBody.type));
@@ -601,24 +722,6 @@ async function normalizarPayloadWebhook(reqBody) {
     const isChatPropriaLoja = lojaNum && replyTarget.replace(/\D/g, '') === lojaNum;
     if (isImage && !base64Image && imageObj) {
       base64Image = (await baixarMidiaWAPI(imageObj, 'image')) || imageObj.jpegThumbnail || null;
-    }
-
-    if (fromMe) {
-      return {
-        origem: 'WAPI',
-        fromMe: true,
-        isChatPropriaLoja,
-        lojaNum,
-        messageId,
-        replyTarget,
-        sessionKey,
-        rawChatId,
-        senderPhone,
-        senderLid,
-        text,
-        isImage,
-        base64Image,
-      };
     }
 
     let base64Audio = audioObj?.base64 || reqBody.base64 || reqBody.audioBase64 || null;
@@ -634,6 +737,29 @@ async function normalizarPayloadWebhook(reqBody) {
       reqBody.pushName ||
       '';
 
+    if (fromMe) {
+      return {
+        origem: 'WAPI',
+        fromMe: true,
+        isChatPropriaLoja: Boolean(isChatPropriaLoja),
+        lojaNum,
+        messageId,
+        editedMessageId: editInfo.editedTargetId || messageId || null,
+        isEdited: editInfo.isEdited,
+        replyTarget,
+        sessionKey,
+        rawChatId,
+        senderPhone,
+        senderLid,
+        pushName,
+        text,
+        isAudio,
+        isImage,
+        base64Audio,
+        base64Image,
+      };
+    }
+
     if (!pushName && replyTarget && !replyTarget.includes('@lid')) {
       const dadosContato = await obterDadosContato(replyTarget);
       pushName = dadosContato?.name || dadosContato?.pushName || '';
@@ -647,6 +773,8 @@ async function normalizarPayloadWebhook(reqBody) {
       isChatPropriaLoja,
       lojaNum,
       messageId,
+      editedMessageId: editInfo.editedTargetId || messageId || null,
+      isEdited: editInfo.isEdited,
       replyTarget,
       sessionKey,
       rawChatId,
@@ -661,22 +789,35 @@ async function normalizarPayloadWebhook(reqBody) {
     };
   }
 
-  if (reqBody.event === 'messages.upsert' || reqBody.data?.key) {
+  if (reqBody.event === 'messages.upsert' || reqBody.event === 'messages.update' || reqBody.data?.key) {
     const msgData = reqBody.data || reqBody;
     const remoteJid = msgData.key?.remoteJid || reqBody.remoteJid || '';
     if (remoteJid.includes('@g.us') || remoteJid.includes('status@broadcast')) return null;
 
     const fromMe = Boolean(msgData.key?.fromMe ?? reqBody.fromMe ?? false);
-    if (msgData.key?.fromApi || reqBody.fromApi) return null;
+    if (msgData.key?.fromApi || reqBody.fromApi || reqBody.data?.fromApi || reqBody.data?.key?.fromApi) return null;
 
     const replyTarget = formatarDestinoGateway(remoteJid);
     const sessionKey = extrairChaveSessao(remoteJid);
     if (!replyTarget || !sessionKey) return null;
 
+    const rawMsgEvo = msgData.update?.message || msgData.message || {};
+    const editInfoEvo = extrairEnvelopeEditado(rawMsgEvo, reqBody);
+    const msgContentEvo = editInfoEvo.innerMessage || rawMsgEvo;
     const messageId = msgData.key?.id || reqBody.messageId || reqBody.id || null;
-    const text = extrairTextoDePayload(msgData.message || {}, reqBody, msgData.message?.imageMessage);
+    const text = extrairTextoDePayload(msgContentEvo, reqBody, msgContentEvo?.imageMessage);
+    if (reqBody.event === 'messages.update' && !text && !editInfoEvo.isEdited) return null;
+
     const isImage = Boolean(msgData.messageType === 'imageMessage' || reqBody.type === 'image');
-    const base64Image = msgData.message?.base64 || null;
+    const base64Image = msgContentEvo?.base64 || null;
+    const isAudio = Boolean(
+      msgData.messageType === 'audioMessage' ||
+      msgContentEvo?.audioMessage ||
+      reqBody.type === 'audio' ||
+      reqBody.type === 'ptt'
+    );
+    const base64Audio = msgContentEvo?.base64 || reqBody.base64 || reqBody.audioBase64 || null;
+    const pushName = msgData.pushName || reqBody.pushName || reqBody.senderName || '';
 
     if (fromMe) {
       return {
@@ -685,22 +826,21 @@ async function normalizarPayloadWebhook(reqBody) {
         isChatPropriaLoja: false,
         lojaNum: '',
         messageId,
+        editedMessageId: editInfoEvo.editedTargetId || messageId || null,
+        isEdited: editInfoEvo.isEdited,
         replyTarget,
         sessionKey,
         rawChatId: remoteJid,
         senderPhone: '',
         senderLid: '',
+        pushName,
         text,
+        isAudio,
         isImage,
+        base64Audio,
         base64Image,
       };
     }
-
-    const isAudio = Boolean(
-      msgData.messageType === 'audioMessage' || reqBody.type === 'audio' || reqBody.type === 'ptt'
-    );
-    const base64Audio = msgData.message?.base64 || reqBody.base64 || null;
-    const pushName = msgData.pushName || reqBody.pushName || reqBody.senderName || '';
 
     if (!text && !base64Audio && !isImage) return null;
 
@@ -710,6 +850,8 @@ async function normalizarPayloadWebhook(reqBody) {
       isChatPropriaLoja: false,
       lojaNum: '',
       messageId,
+      editedMessageId: editInfoEvo.editedTargetId || messageId || null,
+      isEdited: editInfoEvo.isEdited,
       replyTarget,
       sessionKey,
       rawChatId: remoteJid,
@@ -727,6 +869,47 @@ async function normalizarPayloadWebhook(reqBody) {
   return null;
 }
 
+
+/**
+ * Helper interno POST para rotas W-API (usado em publicação de Status e endpoints auxiliares).
+ */
+async function wapiPost(routePath, bodyObj = {}, timeoutMs = 8000) {
+  if (GATEWAY_TYPE !== 'WAPI' || !WAPI_INSTANCE_ID || !WAPI_TOKEN) {
+    return { ok: false, status: 0, data: null, error: 'CREDENCIAIS_WAPI_AUSENTES' };
+  }
+
+  const rota = String(routePath || '').startsWith('/') ? routePath : `/${routePath}`;
+  const separador = rota.includes('?') ? '&' : '?';
+  const url = `${WAPI_BASE_URL}${rota}${separador}instanceId=${encodeURIComponent(WAPI_INSTANCE_ID)}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), Math.max(1000, Number(timeoutMs) || 8000));
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${WAPI_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(bodyObj || {}),
+      signal: controller.signal,
+    });
+
+    const rawText = await res.text();
+    let data = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = { raw: rawText };
+    }
+
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    return { ok: false, status: 0, data: null, error: err.message };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 /**
  * 12. [FASE 2 DIOGO] Publica Imagem ou Texto no Status do WhatsApp (Stories 24h)

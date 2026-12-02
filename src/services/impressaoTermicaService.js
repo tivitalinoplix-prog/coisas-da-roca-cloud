@@ -112,7 +112,7 @@ function montarComandaEscPos(pedido) {
     appendTexto(formatarLinhaDupla(desc, qtdStr, 48), 'LEFT', true, 'DOUBLE_HEIGHT');
 
     const pesavel = isItemPesavelKg(item);
-        const prep = item.preparo || item.observacao_corte || item.obs;
+    const prep = item.preparo || item.observacao_corte || item.obs;
     if (prep && !/^(padrao|padrão|conferir|normal)$/i.test(String(prep).trim())) {
       const prefixo = pesavel ? '>> CORTE' : '>> OBS';
       // Destaque em letras grandes (DOUBLE_HEIGHT + BOLD) para visualização clara na bancada
@@ -128,7 +128,7 @@ function montarComandaEscPos(pedido) {
     appendTexto('PESO REAL: _______________  VALOR R$: __________', 'LEFT', true, 'NORMAL');
     appendTexto('', 'LEFT', false, 'NORMAL');
   }
-    appendTexto('ANOTACOES: _____________________________________', 'LEFT', false, 'NORMAL');
+  appendTexto('ANOTACOES: _____________________________________', 'LEFT', false, 'NORMAL');
   appendTexto('================================================', 'CENTER', false, 'NORMAL');
 
   // Avanço mínimo para corte preciso sem desperdício de folha branca
@@ -210,9 +210,12 @@ async function buscarProximoPedidoFila() {
   await pool
     .query(
       `UPDATE fila_impressao
-       SET status = 'PENDENTE', atualizado_em = NOW()
+       SET status = 'PENDENTE',
+           tentativas = COALESCE(tentativas, 0) + 1,
+           atualizado_em = NOW()
        WHERE status = 'IMPRIMINDO'
-         AND atualizado_em < NOW() - INTERVAL '2 minutes';`
+         AND atualizado_em < NOW() - INTERVAL '2 minutes'
+         AND COALESCE(tentativas, 0) < 10;`
     )
     .catch(() => {});
 
@@ -223,6 +226,7 @@ async function buscarProximoPedidoFila() {
        SELECT id
        FROM fila_impressao
        WHERE status = 'PENDENTE'
+         AND COALESCE(tentativas, 0) < 10
        ORDER BY criado_em ASC
        FOR UPDATE SKIP LOCKED
        LIMIT 1

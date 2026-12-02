@@ -3,19 +3,25 @@ const express = require('express');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
-const { processarMensagemReceptiva, extrairListaComprasClienteVision } = require('./services/atendimentoReceptivoService');
+const {
+  processarMensagemReceptiva,
+  extrairListaComprasClienteVision,
+  extrairPedidoEstruturadoEscutadora,
+  formatarResumoPedidoWhatsApp,
+} = require('./services/atendimentoReceptivoService');
 const redisService = require('./services/redisService');
 const visaoComandosService = require('./services/visaoComandosService');
 const pesagemPixService = require('./services/pesagemPixService');
 const { executarFechamentoExpediente } = require('./services/fechamentoExpedienteService');
+
 let operacoesHibridasDiogoService = null;
 try {
   operacoesHibridasDiogoService = require('./services/operacoesHibridasDiogoService');
 } catch (e) {
   console.warn('[app] operacoesHibridasDiogoService.js indisponível:', e.message);
 }
-
 
 let db = null;
 try {
@@ -62,19 +68,17 @@ try {
 let cronService = null;
 try {
   cronService = require('./services/cronService');
-  if (cronService && typeof cronService.iniciarRotinasAgendadas === 'function') {
+  if (process.env.NODE_ENV !== 'test' && cronService && typeof cronService.iniciarRotinasAgendadas === 'function') {
     cronService.iniciarRotinasAgendadas();
   }
 } catch (e) {
   console.warn('[app] cronService.js indisponível:', e.message);
 }
 
-
-// === [PENTE-FINO NEON: PROTEÇÃO DE EQUIPE POR TELEFONE & GATILHO NATURAL 🖨️] ===
 const cacheImpressoesHumanas = new Map(); // chave -> timestampMs (idempotência de 3 min)
 
 function carregarTelefonesEquipeInterna() {
-  const sufixos = new Set([
+  const brutos = [
     '997621921', // Fixo Balcão ACR
     '999766763', // Diogo Farah
     '999554125', // Mara Rocha
@@ -92,57 +96,97 @@ function carregarTelefonesEquipeInterna() {
     '997935518', // Entregador 5518
     '998021154', // Gabriel Souza (DAM Suporte)
     '999884222', // Marciano
-  ]);
-  try {
-    const p = path.resolve(__dirname, '../../config/contatos_especiais.json');
-    if (fs.existsSync(p)) {
-      const cfg = JSON.parse(fs.readFileSync(p, 'utf-8'));
-      for (const [tel, dados] of Object.entries(cfg)) {
-        if (dados && dados.auto_responder === false) {
-          const limpo = String(tel).replace(/\D/g, '');
-          if (limpo.length >= 8) sufixos.add(limpo.slice(-8));
+  ];
+  const sufixos = new Set(brutos.map((t) => t.slice(-8)));
+
+  const caminhosConfig = [
+    path.resolve(__dirname, '../../config/contatos_especiais.json'),
+    path.resolve(__dirname, '../config/contatos_especiais.json'),
+  ];
+  for (const p of caminhosConfig) {
+    try {
+      if (fs.existsSync(p)) {
+        const cfg = JSON.parse(fs.readFileSync(p, 'utf-8'));
+        for (const [tel, dados] of Object.entries(cfg)) {
+          if (dados && dados.auto_responder === false) {
+            const limpo = String(tel).replace(/\D/g, '');
+            if (limpo.length >= 8) sufixos.add(limpo.slice(-8));
+          }
         }
+        break;
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
   return sufixos;
 }
 
 const SUFIXOS_EQUIPE_8_DIGITOS = carregarTelefonesEquipeInterna();
 
 /**
- * Bloqueia EXCLUSIVAMENTE pelo sufixo numérico de 8 dígitos do telefone da equipe.
- * NUNCA bloqueia pelo primeiro nome (pushName) para não silenciar clientes homônimos!
+ * Verifica pelo sufixo numérico de 8 dígitos (checando chaveCanonica E telefoneReal resolvido de @lid).
+ * Nunca bloqueia o número de testes do Txai (98586180) nem o VIP Fome de Churrasco (91042115).
  */
-function isContatoEquipePorTelefone(identificador = '') {
-  const digitos = String(identificador || '').replace(/@.*$/, '').replace(/\D/g, '');
-  if (digitos.length < 8 || digitos.length > 13) return false;
-  // Exceção explícita para o número de testes do Txai (998586180) e VIP Fome de Churrasco (991042115)
-  const ultimos8 = digitos.slice(-8);
-  if (ultimos8 === '98586180' || ultimos8 === '91042115') return false;
-  return SUFIXOS_EQUIPE_8_DIGITOS.has(ultimos8);
+function isContatoEquipePorTelefone(identificador = '', telefoneReal = '') {
+  const candidatos = [identificador, telefoneReal].filter(Boolean);
+  for (const cand of candidatos) {
+    const str = String(cand).trim();
+    if (!str || str.startsWith('lid:')) continue;
+    const digitos = str.replace(/@.*$/, '').replace(/\D/g, '');
+    if (digitos.length < 8 || digitos.length > 13) continue;
+    const ultimos8 = digitos.slice(-8);
+    if (ultimos8 === '98586180' || ultimos8 === '91042115') continue;
+    if (SUFIXOS_EQUIPE_8_DIGITOS.has(ultimos8)) return true;
+  }
+  return false;
+}
+
+function isTelefoneAutorizadoFallback(telefoneOuChave = '') {
+  const str = String(telefoneOuChave || '').trim();
+  if (!str || str.startsWith('lid:')) return false;
+  const limpo = str.replace(/@.*$/, '').replace(/\D/g, '');
+  if (!limpo || limpo.length < 7 || limpo.length > 13) return false;
+  return (
+    limpo.endsWith('99766763') || // Diogo Farah
+    limpo.endsWith('98586180') || // Txai Vitalino
+    limpo.endsWith('7621921') || // Balcão Loja
+    limpo.endsWith('97621921')
+  );
+}
+
+function isUsuarioAutorizadoComando(normalizado, chaveCanonica = '', telefoneReal = '') {
+  if (normalizado?.fromMe) return true;
+  const checkDiogo = operacoesHibridasDiogoService && typeof operacoesHibridasDiogoService.isTelefoneComandoAutorizado === 'function'
+    ? (operacoesHibridasDiogoService.isTelefoneComandoAutorizado(telefoneReal) || operacoesHibridasDiogoService.isTelefoneComandoAutorizado(chaveCanonica))
+    : (isTelefoneAutorizadoFallback(telefoneReal) || isTelefoneAutorizadoFallback(chaveCanonica));
+  if (checkDiogo) return true;
+  return isContatoEquipePorTelefone(chaveCanonica, telefoneReal);
 }
 
 /**
  * Detecta se a atendente humana enviou o Gatilho Natural de Impressão ("Pedido confirmado!", "Pedido anotado!")
  * com trava de idempotência de 3 minutos para nunca duplicar cupom na Bematech.
  */
-function isGatilhoNaturalImpressaoHumana(texto = '', chaveSessao = '') {
+function isGatilhoNaturalImpressaoHumana(texto = '', chaveSessao = '', opcoes = {}) {
   const t = String(texto || '').trim();
-  if (!t || t.length > 140) return false;
+  if (!t) return false;
+  const pareceResumoComConfirmacao = /resumo do pedido/i.test(t);
+  if (t.length > (pareceResumoComConfirmacao ? 2500 : 280)) return false;
   const bateuFrase = /\b(pedido\s+confirmado|otimo,?\s*pedido\s+confirmado|ótimo,?\s*pedido\s+confirmado|pedido\s+anotado)\b/i.test(t);
   if (!bateuFrase) return false;
 
+  const isEdited = Boolean(opcoes?.isEdited);
+  const hashTexto = crypto.createHash('sha1').update(t).digest('hex').slice(0, 10);
+  const chaveIdemp = isEdited ? `${chaveSessao}:edit:${hashTexto}` : chaveSessao;
+
   const agora = Date.now();
-  const ultima = cacheImpressoesHumanas.get(chaveSessao) || 0;
+  const ultima = cacheImpressoesHumanas.get(chaveIdemp) || 0;
   if (agora - ultima < 3 * 60 * 1000) {
-    console.log(`[Idempotência Impressão Humana] Ignorando gatilho repetido em <3min para ${chaveSessao}`);
+    console.log(`[Idempotência Impressão Humana] Ignorando gatilho repetido em <3min para ${chaveIdemp}`);
     return false;
   }
-  cacheImpressoesHumanas.set(chaveSessao, agora);
+  cacheImpressoesHumanas.set(chaveIdemp, agora);
   return true;
 }
-// === [FIM PENTE-FINO NEON] ===
 
 const app = express();
 app.use(cors());
@@ -181,29 +225,26 @@ function isAutomacaoPausadaGlobal() {
   return pausaGlobalMemoria || process.env.AUTOMACOES_PAUSADAS === 'true';
 }
 
-// Sincroniza trava global com o Redis ao iniciar
-setTimeout(async () => {
+async function sincronizarPausaGlobal() {
+  if (process.env.AUTOMACOES_PAUSADAS === 'true') {
+    pausaGlobalMemoria = true;
+    return true;
+  }
   try {
     if (redisService && typeof redisService.obterPausaGlobal === 'function') {
-      const pausadoRedis = await redisService.obterPausaGlobal();
-      pausaGlobalMemoria = pausadoRedis;
-      console.log(`[app] 🔒 Trava Global sincronizada com Redis: ${pausaGlobalMemoria ? 'PAUSADA' : 'ATIVA'}`);
+      pausaGlobalMemoria = Boolean(await redisService.obterPausaGlobal());
     }
   } catch (_) {}
-}, 3000);
+  return isAutomacaoPausadaGlobal();
+}
 
-// Sincroniza trava global com o Redis ao iniciar
+// Sincroniza trava global com o Redis ao iniciar (único timer não-bloqueante)
 setTimeout(async () => {
-  try {
-    if (redisService && typeof redisService.obterPausaGlobal === 'function') {
-      const pausadoRedis = await redisService.obterPausaGlobal();
-      pausaGlobalMemoria = pausadoRedis;
-      console.log(`[app] 🔒 Trava Global sincronizada com Redis: ${pausaGlobalMemoria ? 'PAUSADA' : 'ATIVA'}`);
-    }
-  } catch (_) {}
-}, 3000);
+  const pausado = await sincronizarPausaGlobal();
+  console.log(`[app] 🔒 Trava Global sincronizada com Redis: ${pausado ? 'PAUSADA' : 'ATIVA'}`);
+}, 3000).unref();
 
-const TEMPO_DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 7000);
+const TEMPO_DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS ?? 7000);
 const TEMPO_PAUSA_HUMANA_SEG = Number(process.env.PAUSA_HUMANA_MINUTOS || 30) * 60;
 
 function isNumeroTestador(chave = '') {
@@ -232,7 +273,6 @@ function isMensagemFornecedorOuRobo(texto = '', pushName = '') {
     if (txt.includes(t)) return `Chatbot/Sistema (${t})`;
   }
 
-  // Apenas termos empresariais inequívocos no texto. NUNCA colocar nomes próprios como mara, pam, etc.:
   const termosFornecedores = [
     'panko', 'dan solucoes', 'dan soluções', 'dam solucoes', 'dam soluções',
     'arte fruti', 'artefruti', 'menino do polvilho', 'macae med', 'macaé med',
@@ -242,8 +282,6 @@ function isMensagemFornecedorOuRobo(texto = '', pushName = '') {
     if (txt.includes(t)) return `Fornecedor (${t})`;
   }
 
-  // NUNCA bloquear cliente por primeiro nome no pushName.
-  // Só considera fornecedor no nome se contiver termos corporativos explícitos:
   const termosCorporativos = ['soluções', 'solucoes', 'distribuidora', 'gráfica', 'grafica', 'ltda', 'eireli'];
   for (const c of termosCorporativos) {
     if (nome.includes(c)) return `Fornecedor Corporativo (${c})`;
@@ -252,61 +290,19 @@ function isMensagemFornecedorOuRobo(texto = '', pushName = '') {
   return null;
 }
 
-function isContatoEquipeOuBloqueado(chave = '', telefoneReal = '') {
-  const c1 = String(chave || '').replace(/\D/g, '');
-  const c2 = String(telefoneReal || '').replace(/\D/g, '');
-
-  const equipeBloqueada = [
-    '5522998548251', // Rosângela (Irmã Rosilda)
-    '22998548251',
-    '998548251',
-    '5522999959331', // Rosilda
-    '5522999766763', // Diogo Farah
-    '5522999554125', // Mara Rocha
-    '5522999496704', // Mara Marinho
-    '5522997621921', // Balcão Fixo ACR
-    '5522998315708', // Antônio Didi
-    '5522998123102', // Zeca Açougue
-    '5522997477271', // Taiza Franco
-    '5522992762730', // Iasmyn
-    '5522981133427', // Patrick
-    '5522992449963', // Bruno Funcionário
-    '5522988154186', // Jussara Balcão
-    '5522992676855', // Zé Mário
-    '5522997935518', // Entregador 5518
-    '5522998021154', // Gabriel DAM
-    '5522999884222', // Marciano
-  ];
-
-  for (const tel of equipeBloqueada) {
-    if ((c1 && c1.includes(tel)) || (c2 && c2.includes(tel))) return true;
-  }
-
-  try {
-    const p = path.resolve(__dirname, '../../config/contatos_especiais.json');
-    if (fs.existsSync(p)) {
-      const data = JSON.parse(fs.readFileSync(p, 'utf-8'));
-      for (const tel of Object.keys(data)) {
-        if (data[tel].auto_responder === false) {
-          const clean = tel.replace(/\D/g, '');
-          if ((c1 && c1.includes(clean)) || (c2 && c2.includes(clean))) return true;
-        }
-      }
-    }
-  } catch (_) {}
-
-  return false;
-}
-
 async function resolverIdentificadorUnificado(normalizado, body = {}) {
   const sessionKey = normalizado?.sessionKey || '';
   const replyTarget = normalizado?.replyTarget || '';
+  const lojaNum = String(normalizado?.lojaNum || '').replace(/\D/g, '');
 
   const telCandidatoRaw = String(
-    normalizado?.senderPhone || body.senderPhone || body.phone || ''
+    normalizado?.senderPhone || body.senderPhone || body.sender?.phone || body.phone || ''
   ).replace(/\D/g, '');
-  const telCandidato =
-    telCandidatoRaw.length >= 10 && telCandidatoRaw.length <= 13 ? telCandidatoRaw : null;
+  const telValido =
+    telCandidatoRaw.length >= 10 &&
+    telCandidatoRaw.length <= 13 &&
+    (!normalizado?.fromMe || telCandidatoRaw !== lojaNum);
+  const telCandidato = telValido ? telCandidatoRaw : null;
 
   const lidCandidatoRaw = String(
     normalizado?.senderLid || (sessionKey.startsWith('lid:') ? sessionKey : '')
@@ -345,9 +341,13 @@ async function resolverIdentificadorUnificado(normalizado, body = {}) {
   };
 }
 
+function gerarHashTextoBot(texto = '') {
+  return crypto.createHash('sha1').update(String(texto || '').trim()).digest('hex');
+}
+
 function registrarEnvioBot(chaveCanonica, texto, messageId = null) {
   if (texto) {
-    const assinatura = `${chaveCanonica}:${String(texto).slice(0, 60).trim()}`;
+    const assinatura = `${chaveCanonica}:${gerarHashTextoBot(texto)}`;
     mensagensEnviadasPeloBot.add(assinatura);
     setTimeout(() => mensagensEnviadasPeloBot.delete(assinatura), 90 * 1000).unref();
   }
@@ -358,10 +358,10 @@ function registrarEnvioBot(chaveCanonica, texto, messageId = null) {
   }
 }
 
-function foiEnviadoPeloBot(chaveCanonica, texto, messageId = null) {
-  if (messageId && mensagensEnviadasPeloBot.has(`id:${messageId}`)) return true;
+function foiEnviadoPeloBot(chaveCanonica, texto, messageId = null, isEdited = false) {
+  if (!isEdited && messageId && mensagensEnviadasPeloBot.has(`id:${messageId}`)) return true;
   if (texto) {
-    const assinatura = `${chaveCanonica}:${String(texto).slice(0, 60).trim()}`;
+    const assinatura = `${chaveCanonica}:${gerarHashTextoBot(texto)}`;
     if (mensagensEnviadasPeloBot.has(assinatura)) return true;
   }
   return false;
@@ -393,9 +393,28 @@ async function enviarMensagemWhatsApp(destino, texto, tipoBotoes = null) {
   return null;
 }
 
-async function transcreverAudioSeguro(base64Audio, telefone) {
+async function enviarERegistrarBot(chaveCanonica, destinoEnvio, texto, tipoBotoes = null) {
+  if (!destinoEnvio || !texto) return null;
+  registrarEnvioBot(chaveCanonica, texto);
+  const envioRes = await enviarMensagemWhatsApp(destinoEnvio, texto, tipoBotoes);
+  const sentMsgId = envioRes?.messageId || envioRes?.key?.id || envioRes?.id || envioRes?.data?.messageId || null;
+  if (sentMsgId) {
+    registrarEnvioBot(chaveCanonica, null, sentMsgId);
+  }
+  return envioRes;
+}
+
+async function reagirMensagemSeguro(destinoEnvio, messageId, emoji = '🖨️') {
+  if (!destinoEnvio || !messageId) return;
+  if (whatsappAdapter && typeof whatsappAdapter.enviarReacaoUniversal === 'function') {
+    await whatsappAdapter.enviarReacaoUniversal(destinoEnvio, messageId, emoji).catch(() => {});
+  }
+}
+
+async function transcreverAudioSeguro(base64Audio, telefone, isFromMe = false) {
+  const prefixo = isFromMe ? '[Áudio do balcão]' : '[Áudio do cliente]';
   if (!base64Audio || !geminiService || typeof geminiService.processarAudioComGemini !== 'function') {
-    return '';
+    return isFromMe ? `${prefixo}: (áudio recebido)` : '';
   }
 
   const chaves = [
@@ -410,132 +429,309 @@ async function transcreverAudioSeguro(base64Audio, telefone) {
       const transcricao = analise?.transcricao_literal || '';
       if (transcricao) {
         const obs = analise?.observacoes ? ` (Obs áudio: ${analise.observacoes})` : '';
-        return `[Áudio do cliente]: ${transcricao}${obs}`;
+        return `${prefixo}: ${transcricao}${obs}`;
       }
     } catch (err) {
       console.warn('[app] Falha ao transcrever áudio com Gemini:', err.message);
     }
   }
 
-  return '[Áudio do cliente recebido, mas não foi possível transcrever automaticamente]';
+  return isFromMe
+    ? `${prefixo}: (não foi possível transcrever automaticamente)`
+    : '[Áudio do cliente recebido, mas não foi possível transcrever automaticamente]';
 }
 
-async function carregarPerfilCliente(telefoneReal) {
-  if (!telefoneReal || !supabaseService || typeof supabaseService.supabaseRequest !== 'function') {
-    return null;
-  }
-  try {
-    const rows = await supabaseService.supabaseRequest(
-      'clientes',
-      'GET',
-      null,
-      `telefone=eq.${encodeURIComponent(telefoneReal)}&select=telefone,nome,bairro,opt_out&limit=1`
+async function extrairTextoMidiaInbound(normalizado, chaveCanonica, telefoneReal) {
+  const partes = [];
+  const textoBase = String(normalizado?.text || '').trim();
+  if (textoBase) partes.push(textoBase);
+
+  if (normalizado?.isAudio && normalizado?.base64Audio) {
+    const transcricao = await transcreverAudioSeguro(
+      normalizado.base64Audio,
+      telefoneReal || chaveCanonica,
+      Boolean(normalizado.fromMe)
     );
-    const cliente = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-
-    let ultimoPedido = null;
-    if (typeof supabaseService.buscarPedidosRecentes === 'function') {
-      const pedidos = await supabaseService.buscarPedidosRecentes(telefoneReal, 1);
-      if (Array.isArray(pedidos) && pedidos.length > 0) {
-        ultimoPedido = pedidos[0];
-      }
-    }
-
-    if (!cliente && !ultimoPedido) return null;
-
-    return {
-      nome: cliente?.nome || '',
-      endereco: cliente?.bairro || '',
-      forma_pagamento: ultimoPedido?.forma_pagamento || '',
-      opt_out: Boolean(cliente?.opt_out),
-    };
-  } catch (err) {
-    console.warn('[app] Falha não-bloqueante ao consultar Supabase:', err.message);
-    return null;
+    if (transcricao) partes.push(transcricao);
   }
+
+  if (normalizado?.isImage && !normalizado?.fromMe) {
+    try {
+      let listaOcr = null;
+      if (typeof extrairListaComprasClienteVision === 'function' && normalizado.base64Image) {
+        listaOcr = await extrairListaComprasClienteVision(normalizado.base64Image);
+      } else if (geminiService && typeof geminiService.lerListaComprasImagem === 'function') {
+        const urlImg = normalizado.imageUrl || (normalizado.base64Image ? `data:image/jpeg;base64,${normalizado.base64Image}` : null);
+        if (urlImg) {
+          listaOcr = await geminiService.lerListaComprasImagem(urlImg);
+        }
+      }
+      if (listaOcr) {
+        partes.push(`[Foto de lista de compras enviada pelo cliente]:\n${listaOcr}`);
+      }
+    } catch (errOcr) {
+      console.warn('[app] Falha ao processar OCR de lista de compras:', errOcr.message);
+    }
+  }
+
+  return partes.join('\n').trim();
 }
 
-async function finalizarPedidoEDespachar({
-  chaveCanonica,
-  destinoEnvio,
-  telefoneReal,
-  nomeCliente,
-  dadosPedido,
-  respostaIA,
-}) {
-  if (!dadosPedido) return false;
-
-  const codigoPedido = dadosPedido.codigo_pedido || Date.now().toString().slice(-4);
-
-  if (telefoneReal && supabaseService) {
+async function buscarHistoricoParaEscutadora(chaveAlvo) {
+  let historico = [];
+  if (typeof redisService.obterHistoricoSilencioso === 'function') {
+    historico = await redisService.obterHistoricoSilencioso(chaveAlvo);
+  }
+  if (!Array.isArray(historico) || historico.length === 0) {
+    const sessao = await redisService.obterSessao(chaveAlvo);
+    if (Array.isArray(sessao?.historico) && sessao.historico.length > 0) {
+      historico = sessao.historico;
+    }
+  }
+  if ((!Array.isArray(historico) || historico.length === 0) && db?.pool) {
     try {
-      if (typeof supabaseService.upsertCliente === 'function') {
-        await supabaseService.upsertCliente({
-          telefone: telefoneReal,
-          nome: dadosPedido.cliente_nome || nomeCliente || null,
-          bairro: dadosPedido.endereco || null,
-        });
+      const cleanDigits = String(chaveAlvo || '').replace(/\D/g, '');
+      const res = await db.pool.query(
+        `SELECT nome_cliente, mensagem_cliente, resposta_ia, criado_em
+         FROM conversas
+         WHERE (cliente_telefone = $1 OR cliente_telefone = $2)
+           AND criado_em >= NOW() - INTERVAL '12 hours'
+         ORDER BY criado_em ASC
+         LIMIT 20`,
+        [String(chaveAlvo), cleanDigits || String(chaveAlvo)]
+      );
+      if (Array.isArray(res.rows) && res.rows.length > 0) {
+        historico = res.rows.map((r) => ({
+          role: 'user',
+          content: r.mensagem_cliente || '',
+          nomeAutor: r.nome_cliente || 'Cliente',
+          timestamp: new Date(r.criado_em).getTime(),
+        })).filter((t) => t.content);
       }
+    } catch (_) {}
+  }
+  return Array.isArray(historico) ? historico : [];
+}
 
-      if (db && typeof db.upsertCliente === 'function') {
-        await db.upsertCliente({
-          telefone: telefoneReal,
-          nome: dadosPedido.cliente_nome || nomeCliente || null,
-        }).catch(() => {});
-      }
+async function resolverAlvoComandoEscutadora(textoComando, chaveCanonica, telefoneReal, normalizado) {
+  const partes = String(textoComando || '').trim().split(/\s+/);
+  const possivelTel = partes[1] ? partes[1].replace(/\D/g, '') : '';
 
-      if (typeof supabaseService.registrarPedido === 'function') {
-        const itensAcougue = (dadosPedido.itens || []).filter((i) => i.unidade === 'KG');
-        const itensMercearia = (dadosPedido.itens || []).filter((i) => i.unidade !== 'KG');
-        await supabaseService.registrarPedido({
-          clienteTelefone: telefoneReal,
-          itensAcougue,
-          itensMercearia,
-          formaPagamento: dadosPedido.forma_pagamento || 'A combinar',
-          respostaIA: respostaIA || '',
-        });
+  if (possivelTel && possivelTel.length >= 8 && possivelTel.length <= 13) {
+    const candidatos = possivelTel.length <= 11 && !possivelTel.startsWith('55')
+      ? [`55${possivelTel}`, possivelTel]
+      : [possivelTel];
+    for (const cand of candidatos) {
+      const hist = await buscarHistoricoParaEscutadora(cand);
+      if (hist.length > 0) {
+        return { chaveAlvo: cand, telAlvo: cand, argRestante: partes.slice(2).join(' ').trim() };
       }
-    } catch (err) {
-      console.warn('[app] Erro ao persistir pedido/cliente no Supabase:', err.message);
     }
+    return {
+      chaveAlvo: candidatos[0],
+      telAlvo: candidatos[0],
+      argRestante: partes.slice(2).join(' ').trim(),
+    };
   }
 
-  let enfileirou = false;
-  try {
-    if (impressaoTermicaService && typeof impressaoTermicaService.enfileirarImpressaoPedido === 'function') {
-      await impressaoTermicaService.enfileirarImpressaoPedido({
-        pedidoId: codigoPedido,
-        clienteNome: dadosPedido.cliente_nome || nomeCliente || 'Cliente WhatsApp',
-        clienteTelefone: telefoneReal || chaveCanonica,
-        enderecoEntrega: dadosPedido.endereco || 'Retirada no Balcao',
-        formaPagamento: dadosPedido.forma_pagamento || 'A combinar',
-        itens: (dadosPedido.itens || []).map((it) => ({
-          descricao: it.nome,
-          quantidade: `${it.quantidade} ${it.unidade || 'KG'}`,
-          preparo: it.observacao_corte || 'Padrao da casa',
-        })),
-      });
-      enfileirou = true;
+  return {
+    chaveAlvo: chaveCanonica,
+    telAlvo: telefoneReal || chaveCanonica,
+    argRestante: partes.slice(1).join(' ').trim(),
+  };
+}
+
+/**
+ * Opção A: gera prévia limpa (`> *Resumo do Pedido*`) sem inventar preços e salva pendente no Redis.
+ */
+async function executarComandoResumo(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal) {
+  const { chaveAlvo, telAlvo } = await resolverAlvoComandoEscutadora(texto, chaveCanonica, telefoneReal, normalizado);
+  const historico = await buscarHistoricoParaEscutadora(chaveAlvo);
+  const sessao = await redisService.obterSessao(chaveAlvo);
+  const nomeCliente = sessao?.clienteNome || normalizado?.pushName || 'Cliente WhatsApp';
+
+  if (!historico.length) {
+    if (normalizado?.isChatPropriaLoja || isTelefoneAutorizadoFallback(telefoneReal || chaveCanonica)) {
+      await enviarERegistrarBot(
+        chaveCanonica,
+        destinoEnvio,
+        '⚠️ Ainda não há mensagens registradas pela Escutadora nesta conversa. Envie *#etiqueta [itens | entrega | pagamento]* para gerar a comanda.'
+      );
+    } else {
+      await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❓');
     }
-  } catch (err) {
-    console.error('[app] Erro ao enfileirar impressão térmica:', err.message);
+    return true;
   }
 
-  await redisService.salvarPedidoAguardandoPesagem(codigoPedido, {
-    codigoPedido,
-    clienteNome: dadosPedido.cliente_nome || nomeCliente || 'Cliente WhatsApp',
-    clienteTelefone: destinoEnvio || telefoneReal || chaveCanonica,
-    formaPagamento: dadosPedido.forma_pagamento || 'Pix',
-    itens: dadosPedido.itens || [],
+  const extraido = await extrairPedidoEstruturadoEscutadora(historico, {
+    clienteNome: nomeCliente,
+    clienteTelefone: telAlvo,
   });
 
-  if (enfileirou) {
-    await redisService.limparSessao(chaveCanonica);
-    await redisService.ativarPausa(chaveCanonica, TEMPO_PAUSA_HUMANA_SEG);
+  if (!extraido || !Array.isArray(extraido.itens) || extraido.itens.length === 0) {
+    if (normalizado?.isChatPropriaLoja || isTelefoneAutorizadoFallback(telefoneReal || chaveCanonica)) {
+      await enviarERegistrarBot(
+        chaveCanonica,
+        destinoEnvio,
+        '⚠️ Não identifiquei itens fechados nessa conversa ainda. Use *#etiqueta [itens | entrega | pagamento]*.'
+      );
+    } else {
+      await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❓');
+    }
+    return true;
   }
-  return enfileirou;
+
+  const dadosPrevia = {
+    pedidoId: `RES-${Math.floor(1000 + Math.random() * 9000)}`,
+    clienteNome: extraido.clienteNome || nomeCliente,
+    clienteTelefone: telAlvo,
+    enderecoEntrega: extraido.enderecoEntrega || 'A confirmar',
+    formaPagamento: extraido.formaPagamento || 'A confirmar',
+    observacoesGerais: extraido.observacoesGerais || '',
+    itens: extraido.itens,
+    criadoEm: Date.now(),
+    historicoLen: historico.length,
+  };
+
+  if (typeof redisService.salvarPreviaResumoPendente === 'function') {
+    await redisService.salvarPreviaResumoPendente(chaveAlvo, dadosPrevia);
+  }
+
+  const msgResumo = formatarResumoPedidoWhatsApp(dadosPrevia);
+  await enviarERegistrarBot(chaveCanonica, destinoEnvio, msgResumo);
+  await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '📋');
+  return true;
 }
 
+function isGatilhoNaturalPuroSemItens(texto = '') {
+  const t = String(texto || '').trim();
+  if (!t) return false;
+  const semGatilho = t
+    .replace(/^(?:[oó]timo,?\s*)?(?:pedido\s+(?:confirmado|anotado))/i, '')
+    .replace(/(?:j[aá]\s+vou\s+separar(?:\s+por\s+aqui)?|no\s+balc[aã]o|enviado\s+para\s+o\s+balc[aã]o|obrigad[oa]|valeu)/gi, '')
+    .replace(/[\s!.,:;?\-\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]+/gu, '')
+    .trim();
+  return semGatilho.length === 0;
+}
+
+/**
+ * Opção C (`#etiqueta [texto]` / `#imprimir [texto]`) ou Disparo Direto (`Pedido confirmado!` / `#imprimir` sem texto).
+ */
+async function executarImpressaoEscutadora({
+  chaveAlvo,
+  telAlvo,
+  destinoEnvio,
+  normalizado,
+  payloadExplicito = '',
+  prefixoPedidoId = 'BAL',
+  pedidoExtraidoPronto = null,
+}) {
+  if (!impressaoTermicaService || typeof impressaoTermicaService.enfileirarImpressaoPedido !== 'function') {
+    return false;
+  }
+
+  const sessao = await redisService.obterSessao(chaveAlvo);
+  const previa = typeof redisService.obterPreviaResumoPendente === 'function'
+    ? await redisService.obterPreviaResumoPendente(chaveAlvo)
+    : null;
+  const nomeBase = pedidoExtraidoPronto?.clienteNome || previa?.clienteNome || sessao?.clienteNome || normalizado?.pushName || 'Cliente Balcao';
+
+  let pedidoExtraido = pedidoExtraidoPronto;
+
+  if (!pedidoExtraido && payloadExplicito) {
+    // Opção C: prioridade absoluta ao texto explícito digitado/corrigido pela Jussara
+    pedidoExtraido = await extrairPedidoEstruturadoEscutadora(payloadExplicito, {
+      isEtiquetaExplicita: true,
+      textoExplicito: payloadExplicito,
+      clienteNome: nomeBase,
+      clienteTelefone: telAlvo,
+      enderecoEntrega: previa?.enderecoEntrega && previa.enderecoEntrega !== 'A confirmar' ? previa.enderecoEntrega : '',
+      formaPagamento: previa?.formaPagamento && previa.formaPagamento !== 'A confirmar' ? previa.formaPagamento : '',
+    });
+  } else {
+    // Disparo direto: usa prévia pendente do #resumo se não houver alterações posteriores; senão re-extrai
+    const historico = await buscarHistoricoParaEscutadora(chaveAlvo);
+    if (previa && Array.isArray(previa.itens) && previa.itens.length > 0) {
+      const novosTurnos = historico.filter((h) => {
+        const conteudo = String(h.content || '').trim();
+        if (!conteudo || conteudo.startsWith('#')) return false;
+        if (isGatilhoNaturalPuroSemItens(conteudo)) return false;
+        return Number(h.timestamp || 0) > Number(previa.criadoEm || 0);
+      });
+      if (novosTurnos.length === 0) {
+        pedidoExtraido = previa;
+      } else {
+        pedidoExtraido = await extrairPedidoEstruturadoEscutadora(historico, {
+          previaAnterior: previa,
+          clienteNome: nomeBase,
+          clienteTelefone: telAlvo,
+        });
+      }
+    } else if (historico.length > 0) {
+      pedidoExtraido = await extrairPedidoEstruturadoEscutadora(historico, {
+        clienteNome: nomeBase,
+        clienteTelefone: telAlvo,
+      });
+    }
+  }
+
+  const itensFinais = Array.isArray(pedidoExtraido?.itens) && pedidoExtraido.itens.length > 0
+    ? pedidoExtraido.itens
+    : [
+        {
+          descricao: payloadExplicito || 'PEDIDO CONFIRMADO NO ATENDIMENTO HUMANO',
+          quantidade: '1',
+          unidade: 'UN',
+          preparo: 'Separar conforme combinado no WhatsApp',
+        },
+      ];
+
+  const pedidoId = `${prefixoPedidoId}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const pedidoParaImpressao = {
+    pedidoId,
+    clienteNome: pedidoExtraido?.clienteNome || nomeBase,
+    clienteTelefone: telAlvo,
+    enderecoEntrega: pedidoExtraido?.enderecoEntrega && pedidoExtraido.enderecoEntrega !== 'A confirmar'
+      ? pedidoExtraido.enderecoEntrega
+      : 'Entrega / Balcao (Verificar conversa)',
+    formaPagamento: pedidoExtraido?.formaPagamento && pedidoExtraido.formaPagamento !== 'A confirmar'
+      ? pedidoExtraido.formaPagamento
+      : 'Confirmado no Balcao',
+    itens: itensFinais,
+  };
+
+  await impressaoTermicaService.enfileirarImpressaoPedido(pedidoParaImpressao);
+
+  if (typeof redisService.limparPreviaResumoPendente === 'function') {
+    await redisService.limparPreviaResumoPendente(chaveAlvo);
+  }
+  if (typeof redisService.salvarPedidoAguardandoPesagem === 'function') {
+    await redisService.salvarPedidoAguardandoPesagem(pedidoId, {
+      codigoPedido: pedidoId,
+      clienteNome: pedidoParaImpressao.clienteNome,
+      clienteTelefone: destinoEnvio || telAlvo,
+      formaPagamento: pedidoParaImpressao.formaPagamento,
+      itens: itensFinais,
+    }).catch(() => {});
+  }
+
+  await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '🖨️');
+
+  if (normalizado?.isChatPropriaLoja) {
+    await enviarERegistrarBot(
+      chaveAlvo,
+      destinoEnvio,
+      `🖨️ *Comanda #${pedidoId} enviada para a impressora do Caixa 1!* (${itensFinais.length} ${itensFinais.length === 1 ? 'item' : 'itens'})`
+    );
+  }
+
+  console.log(`[app] ✅ Comanda ${pedidoId} enfileirada (${itensFinais.length} itens) para ${chaveAlvo}.`);
+  return true;
+}
+
+/**
+ * Executa o turno consolidado (APENAS 1º cumprimento + logo em 24h; ZERO Gemini para cliente, ZERO pedido autônomo).
+ */
 async function executarTurnoConsolidado(chaveCanonica) {
   timersDebounceLocais.delete(chaveCanonica);
 
@@ -550,9 +746,8 @@ async function executarTurnoConsolidado(chaveCanonica) {
     const mensagensLote = await redisService.consumirBufferMensagens(chaveCanonica);
     if (!mensagensLote.length) return;
 
-    if (await redisService.estaEmPausa(chaveCanonica)) {
-      return;
-    }
+    if (await sincronizarPausaGlobal()) return;
+    if (await redisService.estaEmPausa(chaveCanonica)) return;
 
     const inicioMs = Date.now();
     const ultimoMeta = mensagensLote[mensagensLote.length - 1];
@@ -561,67 +756,58 @@ async function executarTurnoConsolidado(chaveCanonica) {
 
     if (!textoConsolidado) return;
 
-    if (whatsappAdapter?.enviarPresencaUniversal) {
-      whatsappAdapter.enviarPresencaUniversal(destinoEnvio, 'composing').catch(() => {});
-    }
-
     const sessaoAtiva = await redisService.obterSessao(chaveCanonica);
     if (nomeCliente && !sessaoAtiva.clienteNome) {
       sessaoAtiva.clienteNome = nomeCliente;
     }
 
-    const perfilCliente = await carregarPerfilCliente(telefoneReal);
-    const faltasBalcao = await redisService.listarFaltas();
-
     const resultado = await processarMensagemReceptiva(textoConsolidado, sessaoAtiva, {
-      nomeCliente: nomeCliente || sessaoAtiva.clienteNome || perfilCliente?.nome || '',
-      perfilCliente,
-      faltasBalcao,
+      nomeCliente: nomeCliente || sessaoAtiva.clienteNome || '',
       telefoneReal,
+      chaveCanonica,
     });
 
-    if (await redisService.estaEmPausa(chaveCanonica)) {
-      return;
-    }
+    if (await sincronizarPausaGlobal()) return;
+    if (await redisService.estaEmPausa(chaveCanonica)) return;
 
-    const sessaoParaSalvar = resultado.sessaoAtualizada || sessaoAtiva;
-    const historicoBase = Array.isArray(sessaoParaSalvar.historico) && sessaoParaSalvar.historico.length > 0
-      ? sessaoParaSalvar.historico
-      : (Array.isArray(sessaoAtiva.historico) ? sessaoAtiva.historico : []);
-    const historicoAtual = [...historicoBase];
-    historicoAtual.push({ role: 'user', content: textoConsolidado, timestamp: Date.now() });
+    const sessaoParaSalvar = {
+      ...sessaoAtiva,
+      ...(resultado.sessaoAtualizada || {}),
+      historico: Array.isArray(sessaoAtiva.historico) ? [...sessaoAtiva.historico] : [],
+    };
+
     if (resultado.resposta) {
-      historicoAtual.push({ role: 'model', content: resultado.resposta, timestamp: Date.now() });
+      if (whatsappAdapter?.enviarPresencaUniversal) {
+        whatsappAdapter.enviarPresencaUniversal(destinoEnvio, 'composing').catch(() => {});
+      }
+
+      const publicBase = (process.env.PUBLIC_URL || 'https://coisasdaroca-core-production.up.railway.app').replace(/\/$/, '');
+      const logoFallbackUrl = `${publicBase}/assets/logo_coisas_da_roca.jpg`;
+      if (resultado.enviarLogo && (logoBase64 || logoFallbackUrl) && whatsappAdapter?.enviarImagemUniversal) {
+        registrarEnvioBot(chaveCanonica, resultado.resposta);
+        const envioImg = await whatsappAdapter.enviarImagemUniversal(
+          destinoEnvio,
+          logoBase64 || logoFallbackUrl,
+          resultado.resposta,
+          { fallbackUrl: logoFallbackUrl }
+        );
+        const sentImgId = envioImg?.messageId || envioImg?.key?.id || envioImg?.id || envioImg?.data?.messageId || null;
+        if (sentImgId) {
+          registrarEnvioBot(chaveCanonica, null, sentImgId);
+        }
+      } else {
+        await enviarERegistrarBot(chaveCanonica, destinoEnvio, resultado.resposta, resultado.tipoBotoes);
+      }
     }
-    sessaoParaSalvar.historico = historicoAtual.slice(-16);
+
     await redisService.salvarSessao(chaveCanonica, sessaoParaSalvar);
-
-    if (resultado.enviarLogo && logoBase64 && whatsappAdapter?.enviarImagemUniversal) {
-      registrarEnvioBot(chaveCanonica, resultado.resposta);
-      const envioImg = await whatsappAdapter.enviarImagemUniversal(destinoEnvio, logoBase64, resultado.resposta);
-      const sentImgId = envioImg?.messageId || envioImg?.key?.id || envioImg?.id || envioImg?.data?.messageId || null;
-      if (sentImgId) {
-        registrarEnvioBot(chaveCanonica, null, sentImgId);
-      }
-    } else if (resultado.resposta) {
-      registrarEnvioBot(chaveCanonica, resultado.resposta);
-      const envioRes = await enviarMensagemWhatsApp(destinoEnvio, resultado.resposta, resultado.tipoBotoes);
-      const sentMsgId = envioRes?.messageId || envioRes?.key?.id || envioRes?.id || envioRes?.data?.messageId || null;
-      if (sentMsgId) {
-        registrarEnvioBot(chaveCanonica, null, sentMsgId);
-      }
-    }
-
-    if (resultado.enviarLocalizacao && whatsappAdapter?.enviarLocalizacaoUniversal) {
-      await whatsappAdapter.enviarLocalizacaoUniversal(destinoEnvio).catch(() => {});
-    }
 
     const payloadRegistro = {
       clienteTelefone: telefoneReal || chaveCanonica,
-      nomeCliente: nomeCliente || sessaoAtiva.clienteNome || perfilCliente?.nome || null,
+      nomeCliente: nomeCliente || sessaoAtiva.clienteNome || null,
       mensagemCliente: textoConsolidado,
       tipoMensagem: isAudio ? 'audio' : 'texto',
-      respostaIA: resultado.resposta || '',
+      respostaIA: resultado.resposta || '[ESCUTADORA_SILENCIOSA]',
       tempoRespostaMs: Date.now() - inicioMs,
     };
 
@@ -630,21 +816,6 @@ async function executarTurnoConsolidado(chaveCanonica) {
     }
     if (db && typeof db.registrarConversa === 'function') {
       db.registrarConversa(payloadRegistro).catch(() => {});
-    }
-
-    if (resultado.transbordoHumano || resultado.pausaSegundos) {
-      await redisService.ativarPausa(chaveCanonica, resultado.pausaSegundos || TEMPO_PAUSA_HUMANA_SEG);
-    }
-
-    if (resultado.pedidoFechado) {
-      await finalizarPedidoEDespachar({
-        chaveCanonica,
-        destinoEnvio,
-        telefoneReal,
-        nomeCliente: nomeCliente || sessaoAtiva.clienteNome,
-        dadosPedido: resultado.dadosPedido,
-        respostaIA: resultado.resposta,
-      });
     }
   } finally {
     await redisService.liberarLock(chaveCanonica);
@@ -657,26 +828,80 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
       texto,
       destinoEnvio,
       remetenteTelefone: telefoneReal || chaveCanonica,
+      sessionKey: normalizado?.sessionKey || '',
       isImage: normalizado?.isImage || false,
       base64Image: normalizado?.base64Image || null,
-      fromMe: normalizado?.fromMe || false
+      fromMe: normalizado?.fromMe || false,
+      isEdited: Boolean(normalizado?.isEdited),
+      messageId: normalizado?.messageId || null,
+      pushName: normalizado?.pushName || '',
     });
     if (tratadoDiogo) return true;
   }
 
-  const lower = texto.toLowerCase().trim();
+  const lower = String(texto || '').toLowerCase().trim();
+
+  // Fallback global de pausa/ativação caso módulo do Diogo esteja indisponível
+  if (lower === '#pausar') {
+    pausaGlobalMemoria = true;
+    if (redisService.definirPausaGlobal) await redisService.definirPausaGlobal(true);
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, '⏸️ *Automação pausada globalmente.* Nenhum cliente receberá respostas automáticas.');
+    return true;
+  }
+
+  if (lower === '#ativar') {
+    pausaGlobalMemoria = false;
+    if (redisService.definirPausaGlobal) await redisService.definirPausaGlobal(false);
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, '▶️ *Modo Cumprimento + Escutadora v3.1 ativado!*');
+    return true;
+  }
+
+  if (lower === '#bot' || lower === '#ligar' || lower === '#despausar' || lower.startsWith('#despausar ')) {
+    const { chaveAlvo } = await resolverAlvoComandoEscutadora(texto, chaveCanonica, telefoneReal, normalizado);
+    await redisService.removerPausa(chaveAlvo);
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, `🤖 *Pausa da conversa ${chaveAlvo} removida com sucesso.*`);
+    return true;
+  }
+
+  // Opção A: #resumo [telefone opcional]
+  if (lower === '#resumo' || lower.startsWith('#resumo ')) {
+    return executarComandoResumo(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal);
+  }
+
+  // Opção C / Impressão direta: #etiqueta [texto] | #imprimir [texto] | #comanda [texto]
+  if (
+    lower === '#etiqueta' || lower.startsWith('#etiqueta ') ||
+    lower === '#imprimir' || lower.startsWith('#imprimir ') ||
+    lower === '#comanda' || lower.startsWith('#comanda ')
+  ) {
+    const payloadManual = String(texto).replace(/^#(etiqueta|imprimir|comanda)\s*/i, '').trim();
+    try {
+      return await executarImpressaoEscutadora({
+        chaveAlvo: chaveCanonica,
+        telAlvo: telefoneReal || chaveCanonica,
+        destinoEnvio,
+        normalizado,
+        payloadExplicito: payloadManual,
+        prefixoPedidoId: payloadManual ? 'ETQ' : 'BAL',
+      });
+    } catch (eImp) {
+      console.error('[app] Erro ao enfileirar etiqueta/comanda:', eImp.message);
+      await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '⚠️');
+      return true;
+    }
+  }
 
   if (lower.startsWith('#falta ') || lower.startsWith('#esgotado ')) {
     const itens = texto.replace(/^#(falta|esgotado)\s+/i, '').split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
     for (const item of itens) await redisService.adicionarFalta(item);
-    await enviarMensagemWhatsApp(destinoEnvio, `🚨 *Esgotado no balcão:*\n${itens.map((i) => `• ${i}`).join('\n')}`);
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, `🚨 *Esgotado no balcão:*\n${itens.map((i) => `• ${i}`).join('\n')}`);
     return true;
   }
 
   if (lower.startsWith('#tem ') || lower.startsWith('#chegou ') || lower.startsWith('#disponivel ') || lower.startsWith('#disponível ')) {
     const itens = texto.replace(/^#(tem|chegou|dispon[ií]vel)\s+/i, '').split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
     for (const item of itens) await redisService.removerFalta(item);
-    await enviarMensagemWhatsApp(destinoEnvio, `✅ *Liberado no balcão:*\n${itens.map((i) => `• ${i}`).join('\n')}`);
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, `✅ *Liberado no balcão:*\n${itens.map((i) => `• ${i}`).join('\n')}`);
     return true;
   }
 
@@ -687,7 +912,8 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
       const nomeItem = match[1].trim();
       const valor = Number(match[2].replace(',', '.'));
       await redisService.salvarPrecoOverride(nomeItem, valor);
-      await enviarMensagemWhatsApp(
+      await enviarERegistrarBot(
+        chaveCanonica,
         destinoEnvio,
         `🏷️ *Preço atualizado hoje:*\n• *${nomeItem}*: R$ ${valor.toFixed(2).replace('.', ',')}`
       );
@@ -700,7 +926,7 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
     const msg = lista.length > 0
       ? `📋 *ITENS EM FALTA HOJE:*\n${lista.map((i) => `• ${i}`).join('\n')}\n\n_Para liberar: #disponivel [corte]_`
       : '✅ *Nenhum item em falta no balcão hoje!*';
-    await enviarMensagemWhatsApp(destinoEnvio, msg);
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, msg);
     return true;
   }
 
@@ -722,16 +948,14 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
     if (whatsappAdapter && typeof whatsappAdapter.normalizarPayloadWebhook === 'function') {
       normalizado = await whatsappAdapter.normalizarPayloadWebhook(body);
     }
-
     if (!normalizado) return;
 
-    if (isAutomacaoPausadaGlobal()) {
-      console.log(`[app] ⏸️ AUTOMAÇÃO PAUSADA GLOBALMENTE. Mensagem de ${normalizado.senderPhone || normalizado.from} ignorada.`);
-      return;
-    }
-
-    if (normalizado.messageId) {
-      const duplicada = await redisService.verificarEDeduplicarMensagem(normalizado.messageId);
+    const isEdited = Boolean(normalizado.isEdited);
+    const chaveDedup = isEdited
+      ? `edit:${normalizado.editedMessageId || normalizado.messageId || normalizado.sessionKey || 'msg'}:${gerarHashTextoBot(normalizado.text || '').slice(0, 12)}`
+      : normalizado.messageId;
+    if (chaveDedup) {
+      const duplicada = await redisService.verificarEDeduplicarMensagem(chaveDedup);
       if (duplicada) return;
     }
 
@@ -739,152 +963,186 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       normalizado,
       body
     );
-
     if (!chaveCanonica) return;
 
     const textoRecebido = String(normalizado.text || '').trim();
 
-    // 1. Comandos com '#' têm prioridade e podem ser enviados livremente pela equipe (#falta, #tem, #ligar, etc.)
-    if (textoRecebido.startsWith('#')) {
-      if (foiEnviadoPeloBot(chaveCanonica, textoRecebido, normalizado.messageId)) {
-        return;
-      }
+    if (foiEnviadoPeloBot(chaveCanonica, textoRecebido, normalizado.messageId, isEdited)) {
+      return;
+    }
 
-      const lowerCmd = textoRecebido.toLowerCase();
-      if (lowerCmd === '#bot' || lowerCmd === '#ativar' || lowerCmd === '#ligar' || lowerCmd === '#despausar') {
-        await redisService.removerPausa(chaveCanonica);
-        await enviarMensagemWhatsApp(destinoEnvio, '🤖 *Automação Coisas da Roça religada com sucesso!* Pode conversar normalmente.');
+    // 1. Comandos '#' executados ANTES da trava global (SOMENTE equipe autorizada / Diogo / fromMe)
+    if (textoRecebido.startsWith('#')) {
+      const autorizado = isUsuarioAutorizadoComando(normalizado, chaveCanonica, telefoneReal);
+      if (!autorizado) {
+        console.log(`[app] 🛡️ Comando '#' bloqueado para remetente não autorizado (${chaveCanonica} / ${telefoneReal}).`);
         return;
       }
 
       const okCmd = await tratarComandoOperacional(textoRecebido, destinoEnvio, normalizado, chaveCanonica, telefoneReal);
+      await sincronizarPausaGlobal();
       if (okCmd) return;
     }
 
-    // 2. Proteção de equipe estritamente por telefone (nunca silencia clientes homônimos pelo nome)
-    if (isContatoEquipePorTelefone(chaveCanonica) || isContatoEquipePorTelefone(telefoneReal)) {
-      console.log(`[app] 👥 Contato de EQUIPE detectado (${chaveCanonica} / ${telefoneReal}). Automação receptiva desativada.`);
+    // 2. Sincroniza trava global com Redis antes do fluxo receptivo / escutadora
+    const pausadoGlobal = await sincronizarPausaGlobal();
+    const isTestador = isNumeroTestador(chaveCanonica) || isNumeroTestador(telefoneReal);
+
+    if (pausadoGlobal) {
+      // Quando pausado globalmente, permite apenas escuta/edição/gatilho de teste fromMe em chat do testador
+      if (normalizado.fromMe && isTestador && !normalizado.isChatPropriaLoja) {
+        const textoFromMe = await extrairTextoMidiaInbound(normalizado, chaveCanonica, telefoneReal);
+        if (
+          textoFromMe &&
+          operacoesHibridasDiogoService &&
+          typeof operacoesHibridasDiogoService.processarEdicaoDiretaJussara === 'function'
+        ) {
+          const resEdTeste = await operacoesHibridasDiogoService.processarEdicaoDiretaJussara({
+            texto: textoFromMe,
+            chaveCanonica,
+            telAlvo: telefoneReal || chaveCanonica,
+            destinoEnvio,
+            messageId: normalizado.messageId,
+            pushName: normalizado.pushName || 'Testador',
+            fromMe: true,
+            isEdited,
+            isChatPropriaLoja: Boolean(normalizado.isChatPropriaLoja),
+            executarImpressaoCallback: async (opts) =>
+              executarImpressaoEscutadora({
+                ...opts,
+                normalizado,
+              }),
+          });
+          if (resEdTeste?.interceptado) return;
+        }
+        if (textoFromMe && typeof redisService.adicionarTurnoHistoricoSilencioso === 'function') {
+          await redisService.adicionarTurnoHistoricoSilencioso(chaveCanonica, {
+            role: 'attendant',
+            content: textoFromMe,
+            nomeAutor: 'Balcão',
+            tipo: normalizado.isAudio ? 'audio' : 'texto',
+            timestamp: Date.now(),
+          });
+        }
+        if (textoFromMe && isGatilhoNaturalImpressaoHumana(textoFromMe, chaveCanonica, { isEdited })) {
+          await executarImpressaoEscutadora({
+            chaveAlvo: chaveCanonica,
+            telAlvo: telefoneReal || chaveCanonica,
+            destinoEnvio,
+            normalizado,
+            prefixoPedidoId: 'BAL',
+          }).catch((e) => console.error('[app] Erro no gatilho natural (teste):', e.message));
+        }
+        return;
+      }
+
+      console.log(`[app] ⏸️ AUTOMAÇÃO PAUSADA GLOBALMENTE. Mensagem de ${telefoneReal || chaveCanonica} ignorada.`);
       return;
     }
 
-    if (normalizado.isChatPropriaLoja || textoRecebido.startsWith('#')) {
-      if (foiEnviadoPeloBot(chaveCanonica, textoRecebido, normalizado.messageId)) {
-        return;
-      }
-
-      const lowerCmd = textoRecebido.toLowerCase();
-      if (lowerCmd === '#bot' || lowerCmd === '#ativar' || lowerCmd === '#ligar' || lowerCmd === '#despausar') {
-        await redisService.removerPausa(chaveCanonica);
-        await enviarMensagemWhatsApp(destinoEnvio, '🤖 *Automação Coisas da Roça religada com sucesso!* Pode conversar normalmente.');
-        return;
-      }
-
-      if (textoRecebido.startsWith('#')) {
-        const okCmd = await tratarComandoOperacional(textoRecebido, destinoEnvio);
-        if (okCmd) return;
-      }
-
+    // 3. Chat da própria loja (visão administrativa)
+    if (normalizado.isChatPropriaLoja) {
       if (normalizado.isImage && normalizado.base64Image) {
         const msgCalibracao = await visaoComandosService.iniciarCalibracaoPorFoto(
           chaveCanonica,
           normalizado.base64Image,
           textoRecebido
         );
-        registrarEnvioBot(chaveCanonica, msgCalibracao);
-        await enviarMensagemWhatsApp(destinoEnvio, msgCalibracao);
+        await enviarERegistrarBot(chaveCanonica, destinoEnvio, msgCalibracao);
         return;
       }
-
-      if (normalizado.isChatPropriaLoja && textoRecebido) {
+      if (textoRecebido) {
         const respConfirmacao = await visaoComandosService.processarConfirmacaoVision(
           chaveCanonica,
           textoRecebido
         );
         if (respConfirmacao) {
-          registrarEnvioBot(chaveCanonica, respConfirmacao);
-          await enviarMensagemWhatsApp(destinoEnvio, respConfirmacao);
+          await enviarERegistrarBot(chaveCanonica, destinoEnvio, respConfirmacao);
           return;
         }
       }
-    }
-
-    if (normalizado.fromMe) {
-      if (foiEnviadoPeloBot(chaveCanonica, textoRecebido, normalizado.messageId)) {
-        return;
-      }
-
-      const isComandoManual = textoRecebido.toLowerCase().startsWith('#imprimir') || textoRecebido.toLowerCase().startsWith('#comanda');
-      const isFechamentoNatural = isGatilhoNaturalImpressaoHumana(textoRecebido, chaveCanonica);
-
-      if (isComandoManual || isFechamentoNatural) {
-        if (typeof enviarReacaoUniversal === 'function' && normalizado.messageId) {
-          enviarReacaoUniversal(destinoEnvio || chaveCanonica, normalizado.messageId, '🖨️').catch(() => {});
-        }
-        const payloadManual = isComandoManual ? textoRecebido.replace(/^#(imprimir|comanda)\s*/i, '').trim() : '';
-        console.log(`[app] 🖨️ Disparo de comanda do atendente (${isFechamentoNatural ? 'frase natural' : 'comando manual'}) para ${chaveCanonica}: "${payloadManual}"`);
-        try {
-          if (impressaoTermicaService && typeof impressaoTermicaService.enfileirarImpressaoPedido === 'function') {
-            let desc = payloadManual;
-            if (!desc) {
-              const sessao = await redisService.obterSessao(chaveCanonica);
-              if (sessao && Array.isArray(sessao.historico) && sessao.historico.length > 0) {
-                const msgs = sessao.historico
-                  .filter(h => h.role === 'user')
-                  .map(h => (typeof h.parts === 'string' ? h.parts : (h.parts?.[0]?.text || h.content || '')))
-                  .filter(Boolean);
-                if (msgs.length > 0) desc = msgs.slice(-2).join(' | ');
-              }
-            }
-            const pedidoManual = {
-              pedidoId: `MANUAL-${Math.floor(1000 + Math.random() * 9000)}`,
-              clienteNome: normalizado.pushName || 'Cliente Balcao',
-              clienteTelefone: telefoneReal || chaveCanonica,
-              enderecoEntrega: 'Entrega / Balcao (Verificar conversa)',
-              formaPagamento: 'Confirmado no Balcao',
-              itens: [
-                {
-                  descricao: desc || 'PEDIDO CONFIRMADO NO ATENDIMENTO HUMANO',
-                  quantidade: '1 un',
-                  preparo: 'Separar conforme combinado no WhatsApp'
-                }
-              ]
-            };
-            await impressaoTermicaService.enfileirarImpressaoPedido(pedidoManual);
-            console.log(`[app] ✅ Comanda manual enfileirada para ${chaveCanonica}.`);
-            if (typeof whatsappAdapter.enviarReacaoUniversal === 'function' && normalizado.messageId) {
-              whatsappAdapter.enviarReacaoUniversal(destinoEnvio, normalizado.messageId, '🖨️').catch(() => {});
-            }
-          }
-        } catch (eImp) {
-          console.error('[app] Erro ao enfileirar comanda manual:', eImp.message);
-        }
-        return;
-      }
-
-      if (textoRecebido.toLowerCase() === '#bot' || textoRecebido.toLowerCase() === '#ativar') {
-        await redisService.removerPausa(chaveCanonica);
-        console.log(`[app] Bot reativado manualmente via #bot para ${chaveCanonica}.`);
-        return;
-      }
-
-      if (isNumeroTestador(chaveCanonica) || isNumeroTestador(telefoneReal)) {
-        console.log(`[app] Mensagem do próprio testador/loja detectada para ${chaveCanonica}, imunidade total de pausa mantida.`);
-        return;
-      }
-
-      await redisService.ativarPausa(chaveCanonica, TEMPO_PAUSA_HUMANA_SEG);
-      console.log(`[app] Intervenção humana detectada para ${chaveCanonica}. Bot pausado por 30 min.`);
       return;
     }
 
-    // === INTERCEPTADOR DETERMINÍSTICO DE OPT-OUT (CASO BRUNO) ===
-    const isOptOut = /^(sair|parar|cancelar|remover|me tira da lista|não quero receber|nao quero receber|remover da lista|remover meu numero|remover meu número)\b/i.test(textoRecebido.trim());
+    // 4. Mensagens enviadas pelo balcão (fromMe): edição direta da Jussara + grava na Escutadora + gatilho natural
+    if (normalizado.fromMe) {
+      if (isContatoEquipePorTelefone(chaveCanonica, telefoneReal)) {
+        return;
+      }
+
+      const textoFromMe = await extrairTextoMidiaInbound(normalizado, chaveCanonica, telefoneReal);
+      if (
+        textoFromMe &&
+        operacoesHibridasDiogoService &&
+        typeof operacoesHibridasDiogoService.processarEdicaoDiretaJussara === 'function'
+      ) {
+        const resEdicao = await operacoesHibridasDiogoService.processarEdicaoDiretaJussara({
+          texto: textoFromMe,
+          chaveCanonica,
+          telAlvo: telefoneReal || chaveCanonica,
+          destinoEnvio,
+          messageId: normalizado.messageId,
+          pushName: normalizado.pushName || 'Cliente Balcao',
+          fromMe: true,
+          isEdited,
+          isChatPropriaLoja: Boolean(normalizado.isChatPropriaLoja),
+          executarImpressaoCallback: async (opts) =>
+            executarImpressaoEscutadora({
+              ...opts,
+              normalizado,
+            }),
+        });
+        if (resEdicao?.interceptado) return;
+      }
+
+      if (textoFromMe && typeof redisService.adicionarTurnoHistoricoSilencioso === 'function') {
+        await redisService.adicionarTurnoHistoricoSilencioso(chaveCanonica, {
+          role: 'attendant',
+          content: textoFromMe,
+          nomeAutor: 'Balcão',
+          tipo: normalizado.isAudio ? 'audio' : 'texto',
+          timestamp: Date.now(),
+        });
+      }
+
+      if (textoFromMe && isGatilhoNaturalImpressaoHumana(textoFromMe, chaveCanonica, { isEdited })) {
+        try {
+          await executarImpressaoEscutadora({
+            chaveAlvo: chaveCanonica,
+            telAlvo: telefoneReal || chaveCanonica,
+            destinoEnvio,
+            normalizado,
+            prefixoPedidoId: 'BAL',
+          });
+        } catch (eImp) {
+          console.error('[app] Erro ao enfileirar comanda via gatilho natural:', eImp.message);
+        }
+        return;
+      }
+
+      if (!isTestador) {
+        await redisService.ativarPausa(chaveCanonica, TEMPO_PAUSA_HUMANA_SEG);
+        console.log(`[app] Intervenção humana registrada na Escutadora para ${chaveCanonica}.`);
+      }
+      return;
+    }
+
+    // 5. Proteção estrita da equipe por telefone (checando chaveCanonica E telefoneReal resolvido de @lid)
+    if (isContatoEquipePorTelefone(chaveCanonica, telefoneReal)) {
+      console.log(`[app] 👥 Contato de EQUIPE detectado (${chaveCanonica} / ${telefoneReal}). Cumprimento/Escutadora ignorados.`);
+      return;
+    }
+
+    // 6. Interceptador determinístico de OPT-OUT (SAIR / PARAR)
+    const textoLimpoOpt = textoRecebido.trim();
+    const isOptOut = /^(sair|parar|opt[\s-]?out|me tira da lista|n[aã]o quero receber(?:\s+.*)?|remover da lista|remover meu n[uú]mero|cancelar(?:\s+(?:lista|mensagens|novidades|promo[cç][oõ]es|envios|notifica[cç][oõ]es))?)[!.\s]*$/i.test(textoLimpoOpt);
     if (isOptOut) {
       console.log(`[app] 🛑 Solicitação de OPT-OUT detectada para ${chaveCanonica} (${normalizado.pushName}).`);
       try {
-        const { pool } = require('./database');
-        if (pool) {
-          await pool.query(
+        if (supabaseService && typeof supabaseService.marcarOptOut === 'function') {
+          await supabaseService.marcarOptOut(telefoneReal || chaveCanonica);
+        } else if (db?.pool) {
+          await db.pool.query(
             'UPDATE clientes SET opt_out = true WHERE telefone = $1 OR telefone = $2 OR telefone = $3',
             [telefoneReal || '', chaveCanonica, chaveCanonica.replace(/\D/g, '')]
           );
@@ -893,63 +1151,59 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
         console.warn('[app] Falha ao gravar opt-out no banco:', eOpt.message);
       }
       const msgOptOut = 'Tudo bem! Seu número foi removido da nossa lista de novidades e promoções. Se precisar de carnes frescas ou pedidos no futuro, é só chamar por aqui. Um abraço do Coisas da Roça! 👍';
-      registrarEnvioBot(chaveCanonica, msgOptOut);
-      await enviarMensagemWhatsApp(destinoEnvio, msgOptOut);
+      await enviarERegistrarBot(chaveCanonica, destinoEnvio, msgOptOut);
       return;
     }
 
+    // 7. Bloqueio de fornecedores corporativos e robôs externos
     const motivoBloqueio = isMensagemFornecedorOuRobo(textoRecebido, normalizado.pushName);
     if (motivoBloqueio) {
       await redisService.ativarPausa(chaveCanonica, 3600);
       return;
     }
 
-    if (await redisService.estaEmPausa(chaveCanonica)) {
+    // 8. Ingestão silenciosa na IA Escutadora (texto / áudio / foto de lista)
+    const textoFinal = await extrairTextoMidiaInbound(normalizado, chaveCanonica, telefoneReal);
+    if (!textoFinal) return;
+
+    if (typeof redisService.adicionarTurnoHistoricoSilencioso === 'function') {
+      await redisService.adicionarTurnoHistoricoSilencioso(chaveCanonica, {
+        role: 'user',
+        content: textoFinal,
+        nomeAutor: normalizado.pushName || 'Cliente',
+        tipo: normalizado.isAudio ? 'audio' : (normalizado.isImage ? 'imagem' : 'texto'),
+        timestamp: Date.now(),
+      });
+    }
+
+    // 9. Verifica se ainda precisa enviar o 1º cumprimento em 24h (caso contrário, fica 100% silencioso)
+    const emPausaChat = await redisService.estaEmPausa(chaveCanonica);
+    const jaCumprimentou = typeof redisService.verificarGreeting === 'function'
+      ? await redisService.verificarGreeting(chaveCanonica)
+      : false;
+    const campanhaRecente = typeof redisService.obterCampanhaEnviadaCliente === 'function'
+      ? await redisService.obterCampanhaEnviadaCliente(telefoneReal || chaveCanonica)
+      : null;
+
+    if (emPausaChat || jaCumprimentou || campanhaRecente) {
+      if (supabaseService && typeof supabaseService.registrarConversa === 'function') {
+        supabaseService.registrarConversa({
+          clienteTelefone: telefoneReal || chaveCanonica,
+          nomeCliente: normalizado.pushName || null,
+          mensagemCliente: textoFinal,
+          tipoMensagem: normalizado.isAudio ? 'audio' : 'texto',
+          respostaIA: '[ESCUTADORA_SILENCIOSA]',
+          tempoRespostaMs: 0,
+        }).catch(() => {});
+      }
       return;
     }
 
-    if (normalizado.messageId && whatsappAdapter) {
-      if (typeof whatsappAdapter.marcarMensagemComoLida === 'function') {
-        setTimeout(() => {
-          whatsappAdapter.marcarMensagemComoLida(destinoEnvio, normalizado.messageId).catch(() => {});
-        }, 1500).unref();
-      }
+    if (normalizado.messageId && whatsappAdapter?.marcarMensagemComoLida) {
+      setTimeout(() => {
+        whatsappAdapter.marcarMensagemComoLida(destinoEnvio, normalizado.messageId).catch(() => {});
+      }, 1500).unref();
     }
-
-    if (whatsappAdapter && typeof whatsappAdapter.enviarPresencaUniversal === 'function') {
-      whatsappAdapter.enviarPresencaUniversal(destinoEnvio, 'composing').catch(() => {});
-    }
-
-    let textoFinal = textoRecebido;
-    if (normalizado.isAudio && normalizado.base64Audio) {
-      const transcricao = await transcreverAudioSeguro(
-        normalizado.base64Audio,
-        telefoneReal || chaveCanonica
-      );
-      textoFinal = textoFinal ? `${textoFinal}\n${transcricao}` : transcricao;
-    }
-
-    if (normalizado.isImage) {
-      try {
-        let listaOcr = null;
-        if (typeof extrairListaComprasClienteVision === 'function' && normalizado.base64Image) {
-          listaOcr = await extrairListaComprasClienteVision(normalizado.base64Image);
-        } else if (geminiService && typeof geminiService.lerListaComprasImagem === 'function') {
-          const urlImg = normalizado.imageUrl || (normalizado.base64Image ? `data:image/jpeg;base64,${normalizado.base64Image}` : null);
-          if (urlImg) {
-            listaOcr = await geminiService.lerListaComprasImagem(urlImg);
-          }
-        }
-        if (listaOcr) {
-          const prefixo = `[Foto de lista de compras enviada pelo cliente]:\n${listaOcr}`;
-          textoFinal = textoFinal ? `${textoFinal}\n${prefixo}` : prefixo;
-        }
-      } catch (errOcr) {
-        console.warn('[app] Falha ao processar OCR de lista de compras:', errOcr.message);
-      }
-    }
-
-    if (!textoFinal) return;
 
     await redisService.adicionarBufferMensagem(chaveCanonica, {
       texto: textoFinal,
@@ -993,8 +1247,14 @@ app.post('/api/impressao/status', autenticarWorkerInterno, async (req, res) => {
       if (status === 'IMPRESSO' && typeof impressaoTermicaService.confirmarImpressaoJob === 'function') {
         const jobConfirmado = await impressaoTermicaService.confirmarImpressaoJob(id);
         try {
+          const pausadoGlobal = await sincronizarPausaGlobal();
           const telCliente = jobConfirmado?.cliente_telefone || jobConfirmado?.contato || req.body?.cliente_telefone || req.body?.contato;
-          if (telCliente && typeof enviarMensagemWhatsApp === 'function') {
+          const podeNotificar = Boolean(
+            telCliente &&
+            String(telCliente).toUpperCase() !== 'LOJA' &&
+            (!pausadoGlobal || isNumeroTestador(telCliente))
+          );
+          if (podeNotificar && typeof enviarMensagemWhatsApp === 'function') {
             await enviarMensagemWhatsApp(
               telCliente,
               '> 🥩 *Status do Pedido:* Sua comanda acabou de sair na impressora do nosso balcão e o açougueiro já começou a separar seus cortes! Assim que passar na balança, te enviamos o cupom por aqui.'
@@ -1145,9 +1405,10 @@ app.post('/api/conversa/despausar', autenticarWorkerInterno, async (req, res) =>
   res.status(400).json({ error: 'Telefone obrigatório' });
 });
 
-app.post('/api/conversa/religar-tudo', async (req, res) => {
+app.post('/api/conversa/religar-tudo', autenticarWorkerInterno, async (req, res) => {
   try {
     pausaGlobalMemoria = false;
+    if (redisService.definirPausaGlobal) await redisService.definirPausaGlobal(false);
     let totalPausas = 0;
     const redis = redisService.obterClienteRedis ? redisService.obterClienteRedis() : null;
     if (redis && typeof redis.keys === 'function') {
@@ -1181,15 +1442,27 @@ app.post('/api/sessao/reset', autenticarWorkerInterno, async (req, res) => {
     if (cleanDigits && cleanDigits !== limpo) {
       await redisService.removerPausa(cleanDigits);
     }
+    if (typeof redisService.limparPreviaResumoPendente === 'function') {
+      await redisService.limparPreviaResumoPendente(limpo);
+      if (cleanDigits && cleanDigits !== limpo) {
+        await redisService.limparPreviaResumoPendente(cleanDigits);
+      }
+    }
     return res.json({ ok: true, mensagem: `Sessão e pausa de ${limpo} resetadas com sucesso.` });
   }
   res.status(400).json({ error: 'Telefone obrigatório' });
 });
 
-app.get('/api/automacao/status', (req, res) => {
+app.get('/api/automacao/status', async (req, res) => {
+  const pausado = await sincronizarPausaGlobal();
+  const campanhasAutoAtivas = typeof redisService.obterModoCampanhaAuto === 'function'
+    ? await redisService.obterModoCampanhaAuto()
+    : false;
   res.json({
-    pausado: isAutomacaoPausadaGlobal(),
-    motivo: process.env.AUTOMACOES_PAUSADAS === 'true' ? 'Variavel AUTOMACOES_PAUSADAS' : (pausaGlobalMemoria ? 'Pausa Manual via API' : 'Ativo'),
+    pausado,
+    campanhasAutoAtivas,
+    modoOperacao: 'GREETING_ESCUTADORA_V3',
+    motivo: process.env.AUTOMACOES_PAUSADAS === 'true' ? 'Variavel AUTOMACOES_PAUSADAS' : (pausado ? 'Pausa Manual / Boot Seguro' : 'Ativo'),
     timestamp: new Date().toISOString(),
   });
 });
@@ -1208,18 +1481,26 @@ app.post('/api/automacao/ativar', autenticarWorkerInterno, async (req, res) => {
   res.json({ ok: true, pausado: false, mensagem: 'Automação de atendimento ativada com sucesso.' });
 });
 
-app.get('/health', (req, res) => {
+app.get('/health', async (req, res) => {
+  const automacaoPausada = await sincronizarPausaGlobal();
+  const campanhasAutoAtivas = typeof redisService.obterModoCampanhaAuto === 'function'
+    ? await redisService.obterModoCampanhaAuto()
+    : false;
   res.status(200).json({
     status: 'online',
     loja: process.env.NOME_LOJA || 'Açougue e Mercearia Coisas da Roça',
+    modoOperacao: 'GREETING_ESCUTADORA_V3',
     redisConectado: redisService.isRedisConectado(),
-    automacaoPausada: isAutomacaoPausadaGlobal(),
+    automacaoPausada,
+    campanhasAutoAtivas,
     timestamp: new Date().toISOString(),
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`[Coisas da Roça] Servidor de atendimento rodando 24/7 na porta ${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`[Coisas da Roça] Servidor de atendimento rodando 24/7 na porta ${PORT}`);
+  });
+}
 
 module.exports = app;

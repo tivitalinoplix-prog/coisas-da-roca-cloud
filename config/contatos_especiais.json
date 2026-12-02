@@ -1,0 +1,135 @@
+{
+  "5522998586180": {
+    "nome": "Txai Vitalino",
+    "tipo": "TESTE",
+    "cargo": "Engenharia Antigravity",
+    "descricao": "Ambiente de Testes e Homologação de IA",
+    "auto_responder": true
+  },
+  "5522997621921": {
+    "nome": "Balcão ACR (Fixo da Loja)",
+    "tipo": "FIXO_BALCAO",
+    "cargo": "WhatsApp Comercial da Loja",
+    "descricao": "Número comercial conectado. É o telefone fixo do balcão, não é o pessoal do Thiago.",
+    "auto_responder": false
+  },
+  "5522999766763": {
+    "nome": "Diogo Farah",
+    "tipo": "PROPRIETARIO",
+    "cargo": "Proprietário / Gestão",
+    "descricao": "Dono do Coisas da Roça. Mensagens internas da loja.",
+    "auto_responder": false
+  },
+  "5522999554125": {
+    "nome": "Mara Rocha (Mara do Diogo)",
+    "tipo": "FAMILIA_SOCIA",
+    "cargo": "Sócia / Gestão / Família",
+    "descricao": "Esposa e sócia do Diogo. Presente no grupo interno da loja.",
+    "auto_responder": false
+  },
+  "5522999496704": {
+    "nome": "Mara Marinho (Pessoal)",
+    "tipo": "FAMILIA_SOCIA",
+    "cargo": "Sócia / Família",
+    "descricao": "Contato pessoal de Mara Cristina Marinho registrado na agenda Google.",
+    "auto_responder": false
+  },
+  "5522999959331": {
+    "nome": "Rosilda",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Equipe Interna ACR",
+    "descricao": "Funcionária da loja. Presente no grupo Amigos do Açougue Coisas da Roça.",
+    "auto_responder": false
+  },
+  "5522998548251": {
+    "nome": "Rosângela (Irmã Rosilda)",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Equipe Interna ACR",
+    "descricao": "Funcionária da loja (irmã da Rosilda). Presente no grupo Amigos do Açougue.",
+    "auto_responder": false
+  },
+  "5522998315708": {
+    "nome": "Antônio Açougueiro (Didi)",
+    "tipo": "AÇOUGUEIRO",
+    "cargo": "Mestre Açougueiro ACR",
+    "descricao": "Açougueiro da loja. Identificado como Didi no grupo interno (final 5708).",
+    "auto_responder": false
+  },
+  "5522998123102": {
+    "nome": "Zeca",
+    "tipo": "AÇOUGUEIRO",
+    "cargo": "Equipe de Açougue ACR",
+    "descricao": "Açougueiro / Equipe interna no grupo Amigos do Açougue.",
+    "auto_responder": false
+  },
+  "5522997477271": {
+    "nome": "Taiza Franco",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Equipe Interna ACR",
+    "descricao": "Funcionária da loja no grupo Amigos do Açougue Coisas da Roça.",
+    "auto_responder": false
+  },
+  "5522992762730": {
+    "nome": "Iasmyn Carvalho",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Equipe Interna ACR",
+    "descricao": "Funcionária da loja no grupo Amigos do Açougue Coisas da Roça.",
+    "auto_responder": false
+  },
+  "5522981133427": {
+    "nome": "Patrick (Patryck Iasmyn)",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Equipe Interna ACR",
+    "descricao": "Funcionário da loja / parceiro da Iasmyn no grupo Amigos do Açougue.",
+    "auto_responder": false
+  },
+  "5522992449963": {
+    "nome": "Bruno Funcionário ACR (Bruno Gouvêa)",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Equipe Interna ACR",
+    "descricao": "Funcionário da loja. Identificado como 'Bruno Funcionário ACR' no grupo interno.",
+    "auto_responder": false
+  },
+  "5522988154186": {
+    "nome": "Jussara (Balcão)",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Atendente do Balcão ACR",
+    "descricao": "Atendente que opera o atendimento no balcão da loja.",
+    "auto_responder": false
+  },
+  "5522992676855": {
+    "nome": "Zé Mário",
+    "tipo": "ENTREGADOR",
+    "cargo": "Entregador / Equipe Operacional ACR",
+    "descricao": "Entregador da equipe Coisas da Roça. Mandou mensagens de suporte hoje.",
+    "auto_responder": false
+  },
+  "5522997935518": {
+    "nome": "Entregador Final 5518",
+    "tipo": "ENTREGADOR",
+    "cargo": "Motoboy / Entregador ACR",
+    "descricao": "Entregador da loja cadastrado na base (final 5518).",
+    "auto_responder": false
+  },
+  "5522998021154": {
+    "nome": "Gabriel Souza (DAM)",
+    "tipo": "SUPORTE_TI",
+    "cargo": "Suporte Técnico Externo (SGM)",
+    "descricao": "Suporte de software SGM / DAM Sistemas. Não vender produtos da loja.",
+    "auto_responder": false
+  },
+  "5522991042115": {
+    "nome": "Gabriel (Fome de Churrasco Macaé)",
+    "tipo": "CLIENTE_VIP_B2B",
+    "cargo": "Restaurante Parceiro Recorrente",
+    "descricao": "Cliente VIP B2B. Pedidos recorrentes de carnes e coração. NÃO BLOQUEAR! Atendimento com memória de contexto e cortesia operacional.",
+    "auto_responder": true
+  },
+  "5522999884222": {
+    "nome": "Marciano",
+    "tipo": "FUNCIONARIO",
+    "cargo": "Equipe Operacional ACR",
+    "descricao": "Funcionário da loja. Auto-resposta silenciada para comunicações internas.",
+    "auto_responder": false
+  }
+}

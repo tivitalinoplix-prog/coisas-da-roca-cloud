@@ -12,16 +12,26 @@ if (fs.existsSync(dictPath)) {
   }
 }
 
-async function processarAudioComGemini(base64Audio, clienteTelefone, apiKey) {
-  const modelosAudio = [
-    process.env.GEMINI_MODEL_EXECUTOR || 'gemini-3.5-flash-lite',
-    'gemini-3-flash-preview',
-    'gemini-3.8-flash',
-    'gemini-3.5-flash'
-  ];
+async function processarAudioComGemini(base64Audio, clienteTelefone, apiKey = null) {
+  if (!base64Audio) return null;
+  const chaves = Array.from(new Set([
+    apiKey,
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_FALLBACK,
+    process.env.GOOGLE_API_KEY,
+  ].filter((k) => Boolean(k && String(k).trim()))));
+  if (!chaves.length) return null;
+
+  const envExecutor = process.env.GEMINI_MODEL_EXECUTOR;
+  const modelosAudio = Array.from(new Set([
+    (envExecutor && /^gemini-2\./i.test(envExecutor)) ? envExecutor : 'gemini-2.5-flash-lite',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+  ]));
 
   const promptSystem = `Você é o Principal Especialista de Balcão e Ingestão Multimodal do Açougue e Mercearia Coisas da Roça (Macaé/RJ).
-Sua missão é ouvir este áudio enviado por uma cliente tradicional/dona de casa, transcrever com absoluta fidelidade e extrair os dados em formato JSON estrito.
+Sua missão é ouvir este áudio enviado por uma cliente ou atendente do balcão, transcrever com absoluta fidelidade e extrair os dados em formato JSON estrito.
 
 Regras Culinárias do Coisas da Roça:
 1. Normalizar fracionamento: Se disser "2 saquinhos de meio quilo", são 2 unidades de 500g (total 1000g).
@@ -50,50 +60,68 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem backticks):
   "observacoes": "..."
 }`;
 
-  const requestBody = {
-    contents: [
-      {
-        parts: [
-          { text: promptSystem },
-          {
-            inline_data: {
-              mime_type: 'audio/ogg',
-              data: base64Audio
-            }
-          }
-        ]
-      }
-    ],
-    generationConfig: {
-      temperature: 0.1,
-      responseMimeType: 'application/json',
-      thinkingConfig: { thinkingBudget: 0 }
-    }
-  };
+  const cleanAudio = String(base64Audio).replace(/^data:audio\/[a-z0-9+.-]+;base64,/i, '');
 
-  for (const mod of modelosAudio) {
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${apiKey}`;
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody)
-      });
-      if (!response.ok) continue;
-      const data = await response.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (rawText) {
-        return JSON.parse(rawText);
+  for (const chave of chaves) {
+    for (const mod of modelosAudio) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const generationConfig = {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+        };
+        if (mod.includes('2.5')) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${chave}`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: promptSystem },
+                  {
+                    inline_data: {
+                      mime_type: 'audio/ogg',
+                      data: cleanAudio,
+                    },
+                  },
+                ],
+              },
+            ],
+            generationConfig,
+          }),
+          signal: controller.signal,
+        });
+        if (!response.ok) continue;
+        const data = await response.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (rawText) {
+          const limpo = String(rawText).replace(/```json/gi, '').replace(/```/g, '').trim();
+          return JSON.parse(limpo);
+        }
+      } catch (_) {
+      } finally {
+        clearTimeout(timeout);
       }
-    } catch (_) {}
+    }
   }
   return null;
 }
 
 async function lerListaComprasImagem(imageUrl) {
   if (!imageUrl) return '';
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) return '';
+  const chaves = Array.from(new Set([
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_FALLBACK,
+    process.env.GOOGLE_API_KEY,
+  ].filter((k) => Boolean(k && String(k).trim()))));
+  if (!chaves.length) return '';
+
   try {
     let base64Img = '';
     let contentType = 'image/jpeg';
@@ -103,35 +131,46 @@ async function lerListaComprasImagem(imageUrl) {
         contentType = match[1];
         base64Img = match[2];
       }
-    } else {
+    } else if (/^https?:\/\//i.test(imageUrl)) {
       const respImg = await fetch(imageUrl);
       if (!respImg.ok) return '';
       contentType = respImg.headers.get('content-type') || 'image/jpeg';
       base64Img = Buffer.from(await respImg.arrayBuffer()).toString('base64');
+    } else {
+      base64Img = imageUrl;
     }
 
     if (!base64Img) return '';
 
-    for (const mod of ['gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.8-flash']) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${apiKey}`;
-        const r = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              parts: [
-                { text: 'Transcreva fielmente os itens e quantidades desta lista de compras de açougue/mercearia escrita pelo cliente. Retorne apenas os itens em linha simples.' },
-                { inlineData: { mimeType: contentType, data: base64Img } }
-              ]
-            }]
-          })
-        });
-        if (!r.ok) continue;
-        const data = await r.json();
-        const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        if (txt.trim()) return txt.trim();
-      } catch (_) {}
+    const modelosVision = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    for (const apiKey of chaves) {
+      for (const mod of modelosVision) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${apiKey}`;
+          const r = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: 'Transcreva fielmente os itens e quantidades desta lista de compras de açougue/mercearia escrita pelo cliente. Retorne apenas os itens em linha simples.' },
+                  { inlineData: { mimeType: contentType, data: base64Img } }
+                ]
+              }]
+            }),
+            signal: controller.signal,
+          });
+          if (!r.ok) continue;
+          const data = await r.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          if (txt.trim()) return txt.trim();
+        } catch (_) {
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
     }
   } catch (_) {}
   return '';
