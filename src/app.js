@@ -1313,6 +1313,9 @@ app.get('/api/impressao/pollers', autenticarWorkerInterno, (req, res) => {
 app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
   try {
     const metaWorker = registrarPollerImpressao(req);
+    if (!req.headers['x-worker-version'] || metaWorker.version === '1.0') {
+      return res.json({ job: null, legadoBloqueado: true });
+    }
     if (impressaoTermicaService && typeof impressaoTermicaService.buscarProximoPedidoFila === 'function') {
       const job = await impressaoTermicaService.buscarProximoPedidoFila();
       if (job) {

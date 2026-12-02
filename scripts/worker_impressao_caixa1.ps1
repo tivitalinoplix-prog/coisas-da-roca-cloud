@@ -253,7 +253,69 @@ function Obter-HeadersWorker {
         'x-worker-host' = $env:COMPUTERNAME
         'x-worker-printer' = $(if ($PrinterName) { $PrinterName } else { 'NONE' })
         'x-worker-pid' = "$PID"
-        'x-worker-version' = '3.2'
+        'x-worker-version' = '3.3'
+    }
+}
+
+function Converter-EscPosParaTextoLimpo {
+    param([byte[]]$Bytes)
+    if (-not $Bytes -or $Bytes.Length -eq 0) { return "" }
+    $raw = [System.Text.Encoding]::GetEncoding("ISO-8859-1").GetString($Bytes)
+    $limpo = [System.Text.RegularExpressions.Regex]::Replace($raw, "\x1B@|\x1B[!Ea][\s\S]|\x1BB[\s\S]{2}|\x1DV[\s\S]", "")
+    $limpo = [System.Text.RegularExpressions.Regex]::Replace($limpo, "[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]", "")
+    return $limpo.Trim()
+}
+
+function Imprimir-ViaDriverWindows {
+    param(
+        [string]$NomeImpressora,
+        [string]$TextoComanda
+    )
+    if ([string]::IsNullOrWhiteSpace($TextoComanda)) { return $false }
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $linhas = $TextoComanda -split "`r?`n"
+        $doc = New-Object System.Drawing.Printing.PrintDocument
+        $doc.PrinterSettings.PrinterName = $NomeImpressora
+        $doc.PrintController = New-Object System.Drawing.StandardPrintController
+        $idxRef = [ref]0
+        $fonteNormal = New-Object System.Drawing.Font("Consolas", 8.5, [System.Drawing.FontStyle]::Regular)
+        $fonteNegrito = New-Object System.Drawing.Font("Consolas", 9.0, [System.Drawing.FontStyle]::Bold)
+
+        $handler = [System.Drawing.Printing.PrintPageEventHandler]{
+            param($sender, $e)
+            $y = 4
+            $alturaLinha = 14
+            $limiteY = $e.PageBounds.Height - 20
+            while ($idxRef.Value -lt $linhas.Count) {
+                $ln = $linhas[$idxRef.Value]
+                $ehDestaque = ($ln -match '^(COISAS DA ROCA|PEDIDO|CLIENTE|PGTO|\d+\.\s|   >>)')
+                $f = if ($ehDestaque) { $fonteNegrito } else { $fonteNormal }
+                $e.Graphics.DrawString($ln, $f, [System.Drawing.Brushes]::Black, 2, $y)
+                $y += $alturaLinha
+                $idxRef.Value++
+                if ($y -ge $limiteY -and $idxRef.Value -lt $linhas.Count) {
+                    $e.HasMorePages = $true
+                    return
+                }
+            }
+            $e.HasMorePages = $false
+        }
+        $doc.add_PrintPage($handler)
+        $doc.Print()
+        $fonteNormal.Dispose()
+        $fonteNegrito.Dispose()
+        $doc.Dispose()
+        return $true
+    } catch {
+        Escrever-Log "Fallback Out-Printer acionado: $($_.Exception.Message)" "AVISO"
+        try {
+            $TextoComanda | Out-Printer -Name $NomeImpressora
+            return $true
+        } catch {
+            Escrever-Log "Falha também no Out-Printer: $($_.Exception.Message)" "ERRO"
+            return $false
+        }
     }
 }
 
@@ -367,19 +429,18 @@ while ($true) {
             }
 
             $bytesEscPos = [System.Convert]::FromBase64String($base64)
-            $docName = "Comanda WhatsApp - Pedido #$($job.pedido_id)"
+            $textoLimpoComanda = Converter-EscPosParaTextoLimpo -Bytes $bytesEscPos
 
-            # 3. Disparo no Win32 RAW Spooler (winspool.drv)
-            Escrever-Log "🖨️ Despachando $($bytesEscPos.Length) bytes para impressora '$PrinterName'..."
-            $sucesso = [RawPrinterHelper]::SendBytesToPrinter($PrinterName, $bytesEscPos, $docName)
+            # 3. Disparo via Driver Windows (compatível com ESC/BEMA e ESC/POS na MP-100S TH)
+            Escrever-Log "🖨️ Imprimindo comanda #$($job.pedido_id) via Driver Windows em '$PrinterName'..."
+            $sucesso = Imprimir-ViaDriverWindows -NomeImpressora $PrinterName -TextoComanda $textoLimpoComanda
 
             if ($sucesso) {
-                Escrever-Log "✅ Comanda impressa com sucesso no Spooler da $PrinterName!"
+                Escrever-Log "✅ Comanda impressa com sucesso na $PrinterName!"
                 Atualizar-StatusJob -Id $job.id -Status "IMPRESSO"
             } else {
-                $winErr = [RawPrinterHelper]::LastWin32Error
-                Escrever-Log "❌ Falha no RawPrinterHelper (Win32=$winErr) ao enviar para '$PrinterName'! Revertendo para PENDENTE..." "ERRO"
-                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro "Falha RawPrinterHelper Win32=$winErr para $PrinterName"
+                Escrever-Log "❌ Falha ao imprimir em '$PrinterName'! Revertendo para PENDENTE..." "ERRO"
+                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro "Falha driver Windows para $PrinterName"
                 $PrinterName = Detectar-ImpressoraTermica
             }
         }
