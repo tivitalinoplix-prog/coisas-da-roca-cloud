@@ -253,7 +253,7 @@ function Obter-HeadersWorker {
         'x-worker-host' = $env:COMPUTERNAME
         'x-worker-printer' = $(if ($PrinterName) { $PrinterName } else { 'NONE' })
         'x-worker-pid' = "$PID"
-        'x-worker-version' = '3.4'
+        'x-worker-version' = '3.5'
     }
 }
 
@@ -444,18 +444,29 @@ while ($true) {
             }
 
             $bytesEscPos = [System.Convert]::FromBase64String($base64)
-            $textoLimpoComanda = Converter-EscPosParaTextoLimpo -Bytes $bytesEscPos
+            $docName = "Comanda WhatsApp - Pedido #$($job.pedido_id)"
 
-            # 3. Disparo via Driver Windows (compatível com ESC/BEMA e ESC/POS na MP-100S TH)
-            Escrever-Log "🖨️ Imprimindo comanda #$($job.pedido_id) via Driver Windows em '$PrinterName'..."
-            $sucesso = Imprimir-ViaDriverWindows -NomeImpressora $PrinterName -TextoComanda $textoLimpoComanda
+            # 3. Disparo RAW direto (comandos GS ! / 48 colunas nativas na Bematech MP-100S TH)
+            Escrever-Log "🖨️ Imprimindo comanda #$($job.pedido_id) via RAW na '$PrinterName'..."
+            $sucesso = [RawPrinterHelper]::SendBytesToPrinter($PrinterName, $bytesEscPos, $docName)
+            $erroDetalhe = $null
+
+            if (-not $sucesso) {
+                $winErr = [RawPrinterHelper]::LastWin32Error
+                Escrever-Log "⚠️ RAW retornou Win32=$winErr em '$PrinterName'. Tentando fallback Driver Windows..." "AVISO"
+                $textoLimpoComanda = Converter-EscPosParaTextoLimpo -Bytes $bytesEscPos
+                $sucesso = Imprimir-ViaDriverWindows -NomeImpressora $PrinterName -TextoComanda $textoLimpoComanda
+                if (-not $sucesso) {
+                    $erroDetalhe = "Falha RAW Win32=$winErr e driver Windows para $PrinterName"
+                }
+            }
 
             if ($sucesso) {
                 Escrever-Log "✅ Comanda impressa com sucesso na $PrinterName!"
                 Atualizar-StatusJob -Id $job.id -Status "IMPRESSO"
             } else {
                 Escrever-Log "❌ Falha ao imprimir em '$PrinterName'! Revertendo para PENDENTE..." "ERRO"
-                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro "Falha driver Windows para $PrinterName"
+                Atualizar-StatusJob -Id $job.id -Status "PENDENTE" -Erro $erroDetalhe
                 $PrinterName = Detectar-ImpressoraTermica
             }
         }

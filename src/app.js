@@ -1318,7 +1318,7 @@ app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
     }
     if (impressaoTermicaService && typeof impressaoTermicaService.buscarProximoPedidoFila === 'function') {
       const versaoNum = parseFloat(String(metaWorker.version || '0')) || 0;
-      const job = await impressaoTermicaService.buscarProximoPedidoFila({ incluirTeste48: versaoNum >= 3.4 });
+      const job = await impressaoTermicaService.buscarProximoPedidoFila({ incluirTeste48: versaoNum >= 3.5 });
       if (job) {
         console.log(`[Impressao Proximo] Job ${job.id} (#${job.pedido_id}) entregue -> host=${metaWorker.host} ip=${metaWorker.ip} printer=${metaWorker.printer} v=${metaWorker.version}`);
       }
