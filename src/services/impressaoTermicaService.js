@@ -11,18 +11,18 @@ const GS = '\x1D';
 
 const COMANDOS = {
   INIT: `${ESC}@`,
-  TEXT_NORMAL: `${ESC}!${String.fromCharCode(0)}`,
-  TEXT_BOLD: `${ESC}E${String.fromCharCode(1)}`,
-  TEXT_NO_BOLD: `${ESC}E${String.fromCharCode(0)}`,
-  DOUBLE_HEIGHT: `${ESC}!${String.fromCharCode(16)}`,
-  DOUBLE_WIDTH: `${ESC}!${String.fromCharCode(32)}`,
-  DOUBLE_BOTH: `${ESC}!${String.fromCharCode(48)}`,
-  ALIGN_LEFT: `${ESC}a${String.fromCharCode(0)}`,
-  ALIGN_CENTER: `${ESC}a${String.fromCharCode(1)}`,
-  ALIGN_RIGHT: `${ESC}a${String.fromCharCode(2)}`,
-  CUT_FULL: `${GS}V${String.fromCharCode(0)}`,
-  CUT_PARTIAL: `${GS}V${String.fromCharCode(1)}`,
-  BEEP: `${ESC}B${String.fromCharCode(2)}${String.fromCharCode(5)}`,
+  TEXT_NORMAL: `${ESC}E\x00${GS}!\x00`,
+  TEXT_BOLD: `${ESC}E\x01`,
+  TEXT_NO_BOLD: `${ESC}E\x00`,
+  DOUBLE_HEIGHT: `${GS}!\x01`,
+  DOUBLE_WIDTH: `${GS}!\x10`,
+  DOUBLE_BOTH: `${GS}!\x11`,
+  ALIGN_LEFT: `${ESC}a\x00`,
+  ALIGN_CENTER: `${ESC}a\x01`,
+  ALIGN_RIGHT: `${ESC}a\x02`,
+  CUT_FULL: `${GS}V\x00`,
+  CUT_PARTIAL: `${GS}V\x01`,
+  BEEP: `${ESC}B\x02\x05`,
 };
 
 function sanitizarParaTermica(str) {
@@ -50,8 +50,8 @@ function formatarLinhaDupla(colunaEsquerda, colunaDireita, larguraMaxima = 48) {
 function isItemPesavelKg(item = {}) {
   const nome = String(item.descricao || item.nome || '').toLowerCase();
   const un = String(item.unidade || item.quantidade || '').toLowerCase();
-  // Água 20L, galão, refrigerante, carvão, arroz, azeite, pacote, bandeja fechada ou UN não levam linha de PESO REAL
-  if (/\b(agua|água|galao|galão|20l|refrigerante|coca|guarana|guaraná|cerveja|heineken|carvao|carvão|arroz|feijao|feijão|azeite|oleo|óleo|macarrao|macarrão|farinha|acucar|açúcar|cafe|café|leite|biscoito|pao de alho|pão de alho)\b/i.test(nome)) {
+  // Água 20L, galão, sal grosso, parrilla, refrigerante, carvão, mercearia ou UN não levam linha de PESO REAL
+  if (/\b(agua|água|galao|galão|20l|sal\s+grosso|parrilla|refrigerante|coca|guarana|guaraná|cerveja|heineken|carvao|carvão|arroz|feijao|feijão|azeite|oleo|óleo|macarrao|macarrão|farinha|acucar|açúcar|cafe|café|leite|biscoito|pao de alho|pão de alho)\b/i.test(nome)) {
     return false;
   }
   if (/\b(un|und|unid|pct|pacote|cx|caixa|lt|litro|garrafa|lata|fardo)\b/i.test(un) && !/\b(kg|quilo|kilo|g|gr|gramas)\b/i.test(un)) {
@@ -68,6 +68,7 @@ function montarComandaEscPos(pedido) {
     else escpos += COMANDOS.ALIGN_LEFT;
 
     if (size === 'DOUBLE_HEIGHT') escpos += COMANDOS.DOUBLE_HEIGHT;
+    else if (size === 'DOUBLE_WIDTH') escpos += COMANDOS.DOUBLE_WIDTH;
     else if (size === 'DOUBLE_BOTH') escpos += COMANDOS.DOUBLE_BOTH;
     else escpos += COMANDOS.TEXT_NORMAL;
 
@@ -75,6 +76,10 @@ function montarComandaEscPos(pedido) {
     else escpos += COMANDOS.TEXT_NO_BOLD;
 
     escpos += `${sanitizarParaTermica(txt)}\n`;
+
+    if (size !== 'NORMAL' || bold) {
+      escpos += COMANDOS.TEXT_NORMAL;
+    }
   };
 
   const dataHora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
@@ -90,17 +95,17 @@ function montarComandaEscPos(pedido) {
   appendTexto(`DATA   : ${dataHora}`, 'LEFT', false, 'NORMAL');
   appendTexto(`CLIENTE: ${pedido.clienteNome}`, 'LEFT', true, 'DOUBLE_HEIGHT');
   if (pedido.clienteTelefone) {
-    appendTexto(`CONTATO: ${pedido.clienteTelefone}`, 'LEFT', false, 'NORMAL');
+    const telStr = String(pedido.clienteTelefone).trim();
+    const contatoExibicao = (telStr.startsWith('lid:') || telStr.includes('@lid'))
+      ? 'WhatsApp Loja'
+      : telStr;
+    appendTexto(`CONTATO: ${contatoExibicao}`, 'LEFT', false, 'NORMAL');
   }
   appendTexto(`ENTREGA: ${pedido.enderecoEntrega || 'Retirada no Balcao'}`, 'LEFT', true, 'NORMAL');
   appendTexto(`PGTO   : ${pedido.formaPagamento || 'A combinar'}`, 'LEFT', true, 'DOUBLE_HEIGHT');
   appendTexto('------------------------------------------------', 'CENTER', false, 'NORMAL');
 
-  const temItemPesavel = (pedido.itens || []).some(i => {
-    const d = (i.descricao || '').toLowerCase();
-    const q = (i.quantidade || '').toLowerCase();
-    return q.includes('kg') || /(carne|bife|moida|moída|alcatra|contra|frango|linguica|linguiça|costela|picanha|bovino|suino|suíno)/i.test(d);
-  });
+  const temItemPesavel = (pedido.itens || []).some((i) => isItemPesavelKg(i));
 
   (pedido.itens || []).forEach((item, idx) => {
     const nomeItem = item.descricao || item.nome || 'Item';
@@ -206,7 +211,7 @@ async function enfileirarFitaFechamento(resumo) {
   return res.rows[0];
 }
 
-async function buscarProximoPedidoFila() {
+async function buscarProximoPedidoFila({ incluirTeste48 = true } = {}) {
   await pool
     .query(
       `UPDATE fila_impressao
@@ -227,11 +232,13 @@ async function buscarProximoPedidoFila() {
        FROM fila_impressao
        WHERE status = 'PENDENTE'
          AND COALESCE(tentativas, 0) < 10
+         AND ($1::boolean = true OR pedido_id NOT LIKE 'TESTE-48%')
        ORDER BY criado_em ASC
        FOR UPDATE SKIP LOCKED
        LIMIT 1
      )
-     RETURNING id, pedido_id, cliente_nome, dados_formatados_escpos;`
+     RETURNING id, pedido_id, cliente_nome, dados_formatados_escpos;`,
+    [Boolean(incluirTeste48)]
   );
 
   return res.rows[0] || null;

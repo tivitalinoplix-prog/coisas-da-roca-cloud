@@ -253,7 +253,7 @@ function Obter-HeadersWorker {
         'x-worker-host' = $env:COMPUTERNAME
         'x-worker-printer' = $(if ($PrinterName) { $PrinterName } else { 'NONE' })
         'x-worker-pid' = "$PID"
-        'x-worker-version' = '3.3'
+        'x-worker-version' = '3.4'
     }
 }
 
@@ -261,9 +261,16 @@ function Converter-EscPosParaTextoLimpo {
     param([byte[]]$Bytes)
     if (-not $Bytes -or $Bytes.Length -eq 0) { return "" }
     $raw = [System.Text.Encoding]::GetEncoding("ISO-8859-1").GetString($Bytes)
-    $limpo = [System.Text.RegularExpressions.Regex]::Replace($raw, "\x1B@|\x1B[!Ea][\s\S]|\x1BB[\s\S]{2}|\x1DV[\s\S]", "")
+    $limpo = [System.Text.RegularExpressions.Regex]::Replace($raw, "\x1B@|\x1B[!Ea][\s\S]|\x1BB[\s\S]{2}|\x1D[!V][\s\S]", "")
     $limpo = [System.Text.RegularExpressions.Regex]::Replace($limpo, "[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]", "")
     return $limpo.Trim()
+}
+
+$script:PrintEstado = @{
+    Linhas = @()
+    Idx = 0
+    FonteNorm = $null
+    FonteBold = $null
 }
 
 function Imprimir-ViaDriverWindows {
@@ -274,27 +281,35 @@ function Imprimir-ViaDriverWindows {
     if ([string]::IsNullOrWhiteSpace($TextoComanda)) { return $false }
     try {
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $linhas = $TextoComanda -split "`r?`n"
+        $linhas = @($TextoComanda -split "`r?`n")
         $doc = New-Object System.Drawing.Printing.PrintDocument
         $doc.PrinterSettings.PrinterName = $NomeImpressora
         $doc.PrintController = New-Object System.Drawing.StandardPrintController
-        $idxRef = [ref]0
-        $fonteNormal = New-Object System.Drawing.Font("Consolas", 8.5, [System.Drawing.FontStyle]::Regular)
-        $fonteNegrito = New-Object System.Drawing.Font("Consolas", 9.0, [System.Drawing.FontStyle]::Bold)
+        $doc.OriginAtMargins = $false
+        $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
+
+        $fonteNormal = New-Object System.Drawing.Font("Consolas", 7.2, [System.Drawing.FontStyle]::Regular)
+        $fonteNegrito = New-Object System.Drawing.Font("Consolas", 7.5, [System.Drawing.FontStyle]::Bold)
+        $script:PrintEstado.Linhas = $linhas
+        $script:PrintEstado.Idx = 0
+        $script:PrintEstado.FonteNorm = $fonteNormal
+        $script:PrintEstado.FonteBold = $fonteNegrito
 
         $handler = [System.Drawing.Printing.PrintPageEventHandler]{
             param($sender, $e)
-            $y = 4
-            $alturaLinha = 14
-            $limiteY = $e.PageBounds.Height - 20
-            while ($idxRef.Value -lt $linhas.Count) {
-                $ln = $linhas[$idxRef.Value]
-                $ehDestaque = ($ln -match '^(COISAS DA ROCA|PEDIDO|CLIENTE|PGTO|\d+\.\s|   >>)')
-                $f = if ($ehDestaque) { $fonteNegrito } else { $fonteNormal }
-                $e.Graphics.DrawString($ln, $f, [System.Drawing.Brushes]::Black, 2, $y)
+            $st = $script:PrintEstado
+            $y = 2.0
+            $alturaLinha = 13.0
+            $limiteY = [float]$e.PageBounds.Height - 16.0
+            while ($st.Idx -lt $st.Linhas.Count) {
+                $ln = [string]$st.Linhas[$st.Idx]
+                $ehDestaque = ($ln -match '^(COISAS DA ROCA|PEDIDO|CLIENTE|PGTO|\d+\.\s|>>)')
+                $f = if ($ehDestaque) { $st.FonteBold } else { $st.FonteNorm }
+                $pt = New-Object System.Drawing.PointF(0.0, [float]$y)
+                $e.Graphics.DrawString($ln, $f, [System.Drawing.Brushes]::Black, $pt)
                 $y += $alturaLinha
-                $idxRef.Value++
-                if ($y -ge $limiteY -and $idxRef.Value -lt $linhas.Count) {
+                $st.Idx++
+                if ($y -ge $limiteY -and $st.Idx -lt $st.Linhas.Count) {
                     $e.HasMorePages = $true
                     return
                 }

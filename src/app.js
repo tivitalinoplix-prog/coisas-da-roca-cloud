@@ -1317,7 +1317,8 @@ app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
       return res.json({ job: null, legadoBloqueado: true });
     }
     if (impressaoTermicaService && typeof impressaoTermicaService.buscarProximoPedidoFila === 'function') {
-      const job = await impressaoTermicaService.buscarProximoPedidoFila();
+      const versaoNum = parseFloat(String(metaWorker.version || '0')) || 0;
+      const job = await impressaoTermicaService.buscarProximoPedidoFila({ incluirTeste48: versaoNum >= 3.4 });
       if (job) {
         console.log(`[Impressao Proximo] Job ${job.id} (#${job.pedido_id}) entregue -> host=${metaWorker.host} ip=${metaWorker.ip} printer=${metaWorker.printer} v=${metaWorker.version}`);
       }
@@ -1326,6 +1327,32 @@ app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
     res.json({ job: null });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/impressao/teste', autenticarWorkerInterno, async (req, res) => {
+  try {
+    if (!impressaoTermicaService || typeof impressaoTermicaService.enfileirarImpressaoPedido !== 'function') {
+      return res.status(500).json({ error: 'impressaoTermicaService indisponível' });
+    }
+    const body = req.body || {};
+    const job = await impressaoTermicaService.enfileirarImpressaoPedido({
+      pedidoId: body.pedidoId || `TESTE-48-${Math.floor(100 + Math.random() * 900)}`,
+      clienteNome: body.clienteNome || 'Thiago Vitalino (Teste 48 Col)',
+      clienteTelefone: body.clienteTelefone || 'lid:173679971422247',
+      enderecoEntrega: body.enderecoEntrega || 'Rua Yolanda Cardoso, 88 - Centro',
+      formaPagamento: body.formaPagamento || 'Pix',
+      itens: Array.isArray(body.itens) && body.itens.length > 0 ? body.itens : [
+        { descricao: 'Patinho Bovino', quantidade: '1.5', unidade: 'KG', preparo: 'moido 2x' },
+        { descricao: 'Alcatra Bovina', quantidade: '1', unidade: 'KG', preparo: 'em bife fino' },
+        { descricao: 'Agua Areia Branca 20L', quantidade: '1', unidade: 'UN', preparo: 'Galao' },
+        { descricao: 'Sal Grosso Parrilla', quantidade: '1', unidade: 'UN', preparo: '' },
+      ],
+    });
+    console.log(`[app] 🧪 Reimpressão de teste enfileirada: #${job.pedido_id}`);
+    return res.json({ ok: true, job });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
   }
 });
 
