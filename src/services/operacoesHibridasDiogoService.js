@@ -342,6 +342,7 @@ async function processarEdicaoDiretaJussara({
               previaAtualizada.formaPagamento && previaAtualizada.formaPagamento !== 'A confirmar'
                 ? previaAtualizada.formaPagamento
                 : 'Confirmado no Balcao',
+            observacoesGerais: previaAtualizada.observacoesGerais || '',
             itens: previaAtualizada.itens,
           });
           if (typeof redisService?.limparPreviaResumoPendente === 'function') {

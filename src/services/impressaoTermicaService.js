@@ -1,13 +1,15 @@
 /**
  * SERVIÇO DE FORMATAÇÃO E FILA DE IMPRESSÃO ESC/POS (CAIXA 1 PDV)
- * Padrão: MP-80M / Bematech 80mm (48 Colunas, ASCII Puro Sanitizado)
- * Emite 2 vias por pedido (Via 1: Bancada de Corte em DOUBLE_HEIGHT+BOLD | Via 2: Caixa/Entrega)
+ * Padrão: Bematech MP-100S TH / 80mm (42 Colunas Font A, ASCII Puro Sanitizado)
  */
 
 const { pool } = require('../database');
 
 const ESC = '\x1B';
 const GS = '\x1D';
+const LARGURA_TERMICA = 42;
+const LINHA_DUPLA_SEP = '='.repeat(LARGURA_TERMICA);
+const LINHA_SIMPLES_SEP = '-'.repeat(LARGURA_TERMICA);
 
 const COMANDOS = {
   INIT: `${ESC}@`,
@@ -25,25 +27,82 @@ const COMANDOS = {
   BEEP: `${ESC}B\x02\x05`,
 };
 
-function sanitizarParaTermica(str) {
+function sanitizarParaTermica(str, { preserveIndent = false } = {}) {
   if (!str) return '';
-  return String(str)
+  const limpa = String(str)
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[•·]/g, '-')
-    .replace(/[^\x20-\x7E]/g, '')
-    .trim();
+    .replace(/[^\x20-\x7E]/g, '');
+  return preserveIndent ? limpa.trimEnd() : limpa.trim();
 }
 
-function formatarLinhaDupla(colunaEsquerda, colunaDireita, larguraMaxima = 48) {
+function quebrarLinhasTermica(texto, largura = LARGURA_TERMICA, indentContinuacao = '') {
+  const limpo = sanitizarParaTermica(texto);
+  if (!limpo) return [''];
+  if (limpo.length <= largura) return [limpo];
+
+  const palavras = limpo.split(/\s+/);
+  const linhas = [];
+  let atual = '';
+
+  for (const palavra of palavras) {
+    if (!atual) {
+      if (palavra.length <= largura) {
+        atual = palavra;
+      } else {
+        for (let i = 0; i < palavra.length; i += largura) {
+          const parte = palavra.slice(i, i + largura);
+          if (i + largura < palavra.length) linhas.push(parte);
+          else atual = parte;
+        }
+      }
+      continue;
+    }
+
+    if (`${atual} ${palavra}`.length <= largura) {
+      atual = `${atual} ${palavra}`;
+    } else {
+      linhas.push(atual);
+      const prefixo = indentContinuacao.length < largura - 4 ? indentContinuacao : '';
+      const disp = largura - prefixo.length;
+      if (palavra.length <= disp) {
+        atual = `${prefixo}${palavra}`;
+      } else {
+        atual = `${prefixo}${palavra.slice(0, disp)}`;
+      }
+    }
+  }
+  if (atual) linhas.push(atual);
+  return linhas;
+}
+
+function formatarLinhaDupla(colunaEsquerda, colunaDireita, larguraMaxima = LARGURA_TERMICA) {
   const dir = sanitizarParaTermica(colunaDireita);
-  const maxEsq = Math.max(10, larguraMaxima - dir.length - 2);
+  const maxEsq = Math.max(10, larguraMaxima - dir.length - 1);
   let esq = sanitizarParaTermica(colunaEsquerda);
   if (esq.length > maxEsq) {
     esq = esq.substring(0, maxEsq);
   }
   const espacos = Math.max(1, larguraMaxima - esq.length - dir.length);
   return `${esq}${' '.repeat(espacos)}${dir}`;
+}
+
+function formatarItemTermica(nomeItem, qtdStr, largura = LARGURA_TERMICA) {
+  const left = `- ${sanitizarParaTermica(nomeItem)}`;
+  const right = sanitizarParaTermica(qtdStr);
+  if (!right) return quebrarLinhasTermica(left, largura, '  ');
+  if (left.length + 1 + right.length <= largura) {
+    return [`${left}${' '.repeat(largura - left.length - right.length)}${right}`];
+  }
+  const linhas = quebrarLinhasTermica(left, largura, '  ');
+  const ultima = linhas[linhas.length - 1] || '';
+  if (ultima.length + 1 + right.length <= largura) {
+    linhas[linhas.length - 1] = `${ultima}${' '.repeat(largura - ultima.length - right.length)}${right}`;
+  } else {
+    linhas.push(`${' '.repeat(Math.max(0, largura - right.length))}${right}`);
+  }
+  return linhas;
 }
 
 
@@ -62,7 +121,7 @@ function isItemPesavelKg(item = {}) {
 
 function montarComandaEscPos(pedido) {
   let escpos = '';
-  const appendTexto = (txt, align = 'LEFT', bold = false, size = 'NORMAL') => {
+  const appendTexto = (txt, align = 'LEFT', bold = false, size = 'NORMAL', preserveIndent = false) => {
     if (align === 'CENTER') escpos += COMANDOS.ALIGN_CENTER;
     else if (align === 'RIGHT') escpos += COMANDOS.ALIGN_RIGHT;
     else escpos += COMANDOS.ALIGN_LEFT;
@@ -75,11 +134,16 @@ function montarComandaEscPos(pedido) {
     if (bold) escpos += COMANDOS.TEXT_BOLD;
     else escpos += COMANDOS.TEXT_NO_BOLD;
 
-    escpos += `${sanitizarParaTermica(txt)}\n`;
+    escpos += `${sanitizarParaTermica(txt, { preserveIndent })}\n`;
 
     if (size !== 'NORMAL' || bold) {
       escpos += COMANDOS.TEXT_NORMAL;
     }
+  };
+
+  const appendQuebrado = (txt, align = 'LEFT', bold = false, size = 'NORMAL', indent = '         ') => {
+    const linhas = quebrarLinhasTermica(txt, LARGURA_TERMICA, indent);
+    linhas.forEach((l) => appendTexto(l, align, bold, size, true));
   };
 
   const dataHora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
@@ -87,13 +151,13 @@ function montarComandaEscPos(pedido) {
   escpos += COMANDOS.INIT;
 
   // =========================================================================
-  // VIA ÚNICA: CAIXA / BALCÃO / EXPEDIÇÃO (ÁREA LIVRE DE ESCRITA)
+  // VIA ÚNICA: CAIXA / BALCÃO / EXPEDIÇÃO (42 COLUNAS NATIVAS BEMATECH)
   // =========================================================================
   appendTexto('COISAS DA ROCA - PEDIDO WHATSAPP', 'CENTER', true, 'DOUBLE_HEIGHT');
-  appendTexto('================================================', 'CENTER', false, 'NORMAL');
+  appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
   appendTexto(`PEDIDO : #${pedido.pedidoId}`, 'LEFT', true, 'DOUBLE_HEIGHT');
   appendTexto(`DATA   : ${dataHora}`, 'LEFT', false, 'NORMAL');
-  appendTexto(`CLIENTE: ${pedido.clienteNome}`, 'LEFT', true, 'DOUBLE_HEIGHT');
+  appendQuebrado(`CLIENTE: ${pedido.clienteNome}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   if (pedido.clienteTelefone) {
     const telStr = String(pedido.clienteTelefone).trim();
     const contatoExibicao = (telStr.startsWith('lid:') || telStr.includes('@lid'))
@@ -101,43 +165,47 @@ function montarComandaEscPos(pedido) {
       : telStr;
     appendTexto(`CONTATO: ${contatoExibicao}`, 'LEFT', false, 'NORMAL');
   }
-  appendTexto(`ENTREGA: ${pedido.enderecoEntrega || 'Retirada no Balcao'}`, 'LEFT', true, 'NORMAL');
-  appendTexto(`PGTO   : ${pedido.formaPagamento || 'A combinar'}`, 'LEFT', true, 'DOUBLE_HEIGHT');
-  appendTexto('------------------------------------------------', 'CENTER', false, 'NORMAL');
+  appendQuebrado(`ENTREGA: ${pedido.enderecoEntrega || 'Retirada no Balcao'}`, 'LEFT', true, 'NORMAL', '         ');
+  appendQuebrado(`PGTO   : ${pedido.formaPagamento || 'A combinar'}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
+  appendTexto(LINHA_SIMPLES_SEP, 'CENTER', false, 'NORMAL');
 
   const temItemPesavel = (pedido.itens || []).some((i) => isItemPesavelKg(i));
 
   (pedido.itens || []).forEach((item, idx) => {
+    if (idx > 0) {
+      appendTexto('', 'LEFT', false, 'NORMAL');
+    }
     const nomeItem = item.descricao || item.nome || 'Item';
-    const desc = `${idx + 1}. ${sanitizarParaTermica(nomeItem)}`;
     const un = item.unidade && !String(item.quantidade || '').toUpperCase().includes(String(item.unidade).toUpperCase())
       ? ` ${item.unidade}`
       : '';
     const qtdStr = sanitizarParaTermica(`${item.quantidade || 1}${un}`);
-    appendTexto(formatarLinhaDupla(desc, qtdStr, 48), 'LEFT', true, 'DOUBLE_HEIGHT');
+    const linhasItem = formatarItemTermica(nomeItem, qtdStr, LARGURA_TERMICA);
+    linhasItem.forEach((linha) => appendTexto(linha, 'LEFT', true, 'DOUBLE_HEIGHT', true));
 
     const pesavel = isItemPesavelKg(item);
     const prep = item.preparo || item.observacao_corte || item.obs;
     if (prep && !/^(padrao|padrão|conferir|normal)$/i.test(String(prep).trim())) {
       const prefixo = pesavel ? '>> CORTE' : '>> OBS';
-      // Destaque em letras grandes (DOUBLE_HEIGHT + BOLD) para visualização clara na bancada
-      appendTexto(`   ${prefixo}: ${sanitizarParaTermica(prep).toUpperCase()}`, 'LEFT', true, 'DOUBLE_HEIGHT');
+      appendQuebrado(`${prefixo}: ${sanitizarParaTermica(prep).toUpperCase()}`, 'LEFT', true, 'DOUBLE_HEIGHT', '  ');
     }
     if (pesavel) {
-      appendTexto('   PESO REAL: ___________  VALOR R$: ___________', 'LEFT', false, 'NORMAL');
+      appendTexto('PESO REAL: _________  VALOR R$: _________', 'LEFT', false, 'NORMAL');
     }
   });
 
-  appendTexto('------------------------------------------------', 'CENTER', false, 'NORMAL');
-  if (temItemPesavel) {
-    appendTexto('PESO REAL: _______________  VALOR R$: __________', 'LEFT', true, 'NORMAL');
-    appendTexto('', 'LEFT', false, 'NORMAL');
+  appendTexto(LINHA_SIMPLES_SEP, 'CENTER', false, 'NORMAL');
+  if (pedido.observacoesGerais) {
+    appendQuebrado(`OBS    : ${pedido.observacoesGerais}`, 'LEFT', true, 'NORMAL', '         ');
   }
-  appendTexto('ANOTACOES: _____________________________________', 'LEFT', false, 'NORMAL');
-  appendTexto('================================================', 'CENTER', false, 'NORMAL');
+  if (temItemPesavel) {
+    appendTexto('TOTAL PESO: ________  VALOR R$: _________', 'LEFT', true, 'NORMAL');
+  }
+  appendTexto('ANOTACOES: ______________________________', 'LEFT', false, 'NORMAL');
+  appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
 
-  // Avanço mínimo para corte preciso sem desperdício de folha branca
-  escpos += '\n';
+  // Avanço curto (3 linhas) para a guilhotina não cortar o rodapé (ANOTACOES / TOTAL PESO)
+  escpos += '\n\n\n';
   escpos += COMANDOS.BEEP;
   escpos += COMANDOS.CUT_FULL;
 
@@ -151,19 +219,22 @@ function montarFitaFechamentoEscPos(resumo) {
     escpos += size === 'DOUBLE_HEIGHT' ? COMANDOS.DOUBLE_HEIGHT : COMANDOS.TEXT_NORMAL;
     escpos += bold ? COMANDOS.TEXT_BOLD : COMANDOS.TEXT_NO_BOLD;
     escpos += `${sanitizarParaTermica(txt)}\n`;
+    if (size !== 'NORMAL' || bold) {
+      escpos += COMANDOS.TEXT_NORMAL;
+    }
   };
 
   append('COISAS DA ROCA - FECHAMENTO DO DIA', 'CENTER', true, 'DOUBLE_HEIGHT');
   append(`DATA: ${resumo.data || new Date().toLocaleDateString('pt-BR')}`, 'CENTER', false, 'NORMAL');
-  append('================================================', 'CENTER', false, 'NORMAL');
-  append(formatarLinhaDupla('TOTAL DE PEDIDOS WHATSAPP:', String(resumo.totalPedidos || 0)), 'LEFT', true, 'DOUBLE_HEIGHT');
+  append(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
+  append(formatarLinhaDupla('TOTAL PEDIDOS WHATSAPP:', String(resumo.totalPedidos || 0)), 'LEFT', true, 'DOUBLE_HEIGHT');
   append(formatarLinhaDupla('FATURAMENTO ESTIMADO:', `R$ ${Number(resumo.faturamentoTotal || 0).toFixed(2)}`), 'LEFT', true, 'DOUBLE_HEIGHT');
-  append('------------------------------------------------', 'CENTER', false, 'NORMAL');
+  append(LINHA_SIMPLES_SEP, 'CENTER', false, 'NORMAL');
   append('DIVISAO POR PAGAMENTO:', 'LEFT', true, 'NORMAL');
   append(formatarLinhaDupla('- Pix:', `R$ ${Number(resumo.porPagamento?.PIX || 0).toFixed(2)}`), 'LEFT', false, 'NORMAL');
   append(formatarLinhaDupla('- Cartao:', `R$ ${Number(resumo.porPagamento?.CARTAO || 0).toFixed(2)}`), 'LEFT', false, 'NORMAL');
   append(formatarLinhaDupla('- Dinheiro:', `R$ ${Number(resumo.porPagamento?.DINHEIRO || 0).toFixed(2)}`), 'LEFT', false, 'NORMAL');
-  append('================================================', 'CENTER', false, 'NORMAL');
+  append(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
   escpos += '\n\n\n' + COMANDOS.CUT_FULL;
   return escpos;
 }

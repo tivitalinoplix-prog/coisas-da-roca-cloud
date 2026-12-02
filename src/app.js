@@ -700,6 +700,7 @@ async function executarImpressaoEscutadora({
     formaPagamento: pedidoExtraido?.formaPagamento && pedidoExtraido.formaPagamento !== 'A confirmar'
       ? pedidoExtraido.formaPagamento
       : 'Confirmado no Balcao',
+    observacoesGerais: pedidoExtraido?.observacoesGerais || '',
     itens: itensFinais,
   };
 
