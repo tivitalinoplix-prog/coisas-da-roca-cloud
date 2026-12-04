@@ -411,6 +411,11 @@ async function processarComandoDiogo({
   sessionKey = '',
   isImage = false,
   base64Image = null,
+  isVideo = false,
+  videoUrl = null,
+  base64Video = null,
+  videoObj = null,
+  videoMimeType = null,
   fromMe = false,
   isEdited = false,
   messageId = null,
@@ -418,6 +423,8 @@ async function processarComandoDiogo({
 } = {}) {
   const t = String(texto || '').trim();
   if (!t) return false;
+
+  const temVideoAnexado = Boolean(isVideo && (videoUrl || base64Video || videoObj));
 
   if (!t.startsWith('#')) {
     if (pareceBlocoResumoEditado(t) || isEdited) {
@@ -464,11 +471,11 @@ async function processarComandoDiogo({
       `📢 *Máquina de Vendas Ativas*\n` +
       `• *#planejar* — Sugere a campanha ideal de hoje e salva rascunho\n` +
       `• *#campanha [churrasco|reativacao|agua] [qtd]* — Prepara campanha pronta\n` +
-      `• *#oferta [texto]* (+ foto) — Cria oferta relâmpago personalizada\n` +
+      `• *#oferta [texto]* (+ foto/vídeo) — Cria oferta relâmpago personalizada\n` +
       `• *#testar_disparo* — Envia prévia no seu celular\n` +
       `• *#confirmar_disparo [qtd] [forcar]* — Inicia envio anti-ban\n` +
       `• *#parar_disparo* — Aborta disparo em andamento\n` +
-      `• *#status [legenda]* (+ foto) — Publica no Status 24h da loja\n\n` +
+      `• *#status [legenda]* (+ foto/vídeo) — Publica no Status 24h da loja\n\n` +
       `🖨️ *Balcão & Etiquetas (Jussara)*\n` +
       `• *#resumo* — Monta o Resumo do Pedido sem inventar preços\n` +
       `• _Edite a mensagem no WhatsApp ou cole o Resumo corrigido_ (sem precisar de *#etiqueta*) ➔ captura automática (reage com ✏️)\n` +
@@ -490,6 +497,10 @@ async function processarComandoDiogo({
     const rascunho = {
       texto: camp.templateSpintax,
       imagemBase64: isImage && base64Image ? base64Image : null,
+      videoUrl: temVideoAnexado && videoUrl ? videoUrl : null,
+      base64Video: temVideoAnexado && base64Video ? base64Video : null,
+      videoObj: temVideoAnexado && videoObj ? videoObj : null,
+      videoMimeType: temVideoAnexado ? (videoMimeType || 'video/mp4') : null,
       tipoCoorte: camp.tipoCoorte,
       tituloCampanha: camp.titulo,
       limitePadrao: camp.limitePadrao,
@@ -514,7 +525,7 @@ async function processarComandoDiogo({
   }
 
   // --------------------------------------------------------------------------
-  // 1. #OFERTA (com ou sem foto)
+  // 1. #OFERTA (com ou sem foto/vídeo)
   // --------------------------------------------------------------------------
   if (lower.startsWith('#oferta') || lower.startsWith('#disparo')) {
     if (!isAutorizado) {
@@ -526,10 +537,10 @@ async function processarComandoDiogo({
     }
 
     const textoOferta = t.replace(/^#(oferta|disparo)\s*/i, '').trim();
-    if (!textoOferta && !isImage) {
+    if (!textoOferta && !isImage && !temVideoAnexado) {
       await whatsappAdapter.enviarTextoUniversal(
         destinoEnvio,
-        '💡 *Como usar o #oferta:*\nEnvie a foto do post/flyer com a legenda:\n*#oferta Olá {nome}! O Macarrão está por R$ 3,99 hoje! Quer separar 1 ou 2 pacotes?*\n\n(Ou envie apenas texto sem foto).'
+        '💡 *Como usar o #oferta:*\nEnvie a foto ou vídeo do post/flyer com a legenda:\n*#oferta Olá {nome}! O Macarrão está por R$ 3,99 hoje! Quer separar 1 ou 2 pacotes?*\n\n(Ou envie apenas texto sem mídia).'
       );
       return true;
     }
@@ -537,6 +548,10 @@ async function processarComandoDiogo({
     const rascunho = {
       texto: textoOferta || 'Oferta especial de hoje no Coisas da Roça! Aproveite!',
       imagemBase64: isImage && base64Image ? base64Image : null,
+      videoUrl: temVideoAnexado && videoUrl ? videoUrl : null,
+      base64Video: temVideoAnexado && base64Video ? base64Video : null,
+      videoObj: temVideoAnexado && videoObj ? videoObj : null,
+      videoMimeType: temVideoAnexado ? (videoMimeType || 'video/mp4') : null,
       tipoCoorte: 'OFERTA_RELAMPAGO_CHEFE',
       tituloCampanha: 'Oferta Relâmpago do Chefe',
       limitePadrao: 50,
@@ -546,14 +561,18 @@ async function processarComandoDiogo({
     await salvarRascunhoOferta(rascunho);
 
     const temFoto = Boolean(rascunho.imagemBase64);
+    const temVideo = Boolean(rascunho.videoUrl || rascunho.base64Video || rascunho.videoObj);
+    const linhaMidia = temVideo
+      ? '🎬 *Vídeo anexado:* ✅ Sim (pronto para disparo)'
+      : `📸 *Flyer/Foto anexada:* ${temFoto ? '✅ Sim (pronta para disparo)' : '❌ Não (apenas texto)'}`;
     const msgPrevia =
       `📋 *OFERTA DO CHEFE REGISTRADA COM SUCESSO!* 🚀\n\n` +
-      `📸 *Flyer/Foto anexada:* ${temFoto ? '✅ Sim (pronta para disparo)' : '❌ Não (apenas texto)'}\n` +
+      `${linhaMidia}\n` +
       `📝 *Texto promocional:*\n"${rascunho.texto}"\n\n` +
       `👉 *Próximos passos disponíveis no seu celular:*\n` +
       `• *#testar_disparo* ➔ Receber o teste agora no seu WhatsApp para conferir o visual\n` +
       `• *#confirmar_disparo 100* ➔ Iniciar o disparo para 100 clientes com proteção anti-ban e opção SAIR\n` +
-      `• Ou envie nova foto com *#oferta* para substituir.`;
+      `• Ou envie nova foto/vídeo com *#oferta* para substituir.`;
 
     await whatsappAdapter.enviarTextoUniversal(destinoEnvio, msgPrevia);
     return true;
@@ -646,6 +665,10 @@ async function processarComandoDiogo({
     const rascunho = {
       texto: campanha.templateSpintax,
       imagemBase64: isImage && base64Image ? base64Image : null,
+      videoUrl: temVideoAnexado && videoUrl ? videoUrl : null,
+      base64Video: temVideoAnexado && base64Video ? base64Video : null,
+      videoObj: temVideoAnexado && videoObj ? videoObj : null,
+      videoMimeType: temVideoAnexado ? (videoMimeType || 'video/mp4') : null,
       tipoCoorte: campanha.tipoCoorte,
       tituloCampanha: campanha.titulo,
       limitePadrao: qtdSugerida,
@@ -659,13 +682,17 @@ async function processarComandoDiogo({
       'Cliente'
     );
 
+    const linhaMidiaCamp = (rascunho.videoUrl || rascunho.base64Video || rascunho.videoObj)
+      ? '🎬 *Vídeo anexado:* ✅ Sim'
+      : `📸 *Flyer anexado:* ${rascunho.imagemBase64 ? '✅ Sim' : '❌ Não (apenas texto)'}`;
+
     await whatsappAdapter.enviarTextoUniversal(
       destinoEnvio,
       `📋 *CAMPANHA PRONTA CARREGADA (RASCUNHO)*\n\n` +
         `🏷️ *Campanha:* ${campanha.titulo}\n` +
         `🎯 *Coorte alvo:* ${campanha.tipoCoorte}\n` +
         `📊 *Lote sugerido:* ${qtdSugerida} clientes\n` +
-        `📸 *Flyer anexado:* ${rascunho.imagemBase64 ? '✅ Sim' : '❌ Não (apenas texto)'}\n\n` +
+        `${linhaMidiaCamp}\n\n` +
         `📝 *Prévia do texto (exemplo Spintax):*\n"${exemploMensagem}"\n\n` +
         `🔒 _Nenhuma mensagem foi enviada ainda._\n` +
         `👉 *Próximos passos:*\n` +
@@ -705,7 +732,14 @@ async function processarComandoDiogo({
         'Diogo'
       );
 
-      if (ofertaAtiva.imagemBase64 && typeof whatsappAdapter.enviarImagemUniversal === 'function') {
+      const videoTeste = ofertaAtiva.videoUrl || ofertaAtiva.base64Video || null;
+      const temVideoTeste = Boolean(videoTeste || ofertaAtiva.videoObj);
+
+      if (temVideoTeste && typeof whatsappAdapter.enviarVideoUniversal === 'function') {
+        await whatsappAdapter.enviarVideoUniversal(telefoneDestinoTeste, videoTeste, textoFinalTeste, {
+          videoObj: ofertaAtiva.videoObj || null,
+        });
+      } else if (ofertaAtiva.imagemBase64 && typeof whatsappAdapter.enviarImagemUniversal === 'function') {
         await whatsappAdapter.enviarImagemUniversal(telefoneDestinoTeste, ofertaAtiva.imagemBase64, textoFinalTeste);
       } else {
         await whatsappAdapter.enviarTextoUniversal(telefoneDestinoTeste, textoFinalTeste);
@@ -765,6 +799,8 @@ async function processarComandoDiogo({
             tipoCoorte: coorteAlvo,
             templateSpintax: ofertaAtiva.texto,
             imagemBase64OuUrl: ofertaAtiva.imagemBase64 || null,
+            videoBase64OuUrl: ofertaAtiva.videoUrl || ofertaAtiva.base64Video || null,
+            videoObj: ofertaAtiva.videoObj || null,
             limiteDisparos: qtdAlvo,
             limiteEnvios: qtdAlvo,
             forcarHorario,
@@ -921,13 +957,15 @@ async function processarComandoDiogo({
         const resp = await whatsappAdapter.publicarStatusWhatsApp({
           texto: legenda || 'Oferta especial Coisas da Roça!',
           base64OuUrlImagem: isImage && base64Image ? base64Image : null,
+          base64OuUrlVideo: temVideoAnexado ? (videoUrl || base64Video || null) : null,
+          videoObj: temVideoAnexado ? (videoObj || null) : null,
         });
 
         if (resp && resp.ok) {
-          await whatsappAdapter.enviarTextoUniversal(
-            destinoEnvio,
-            '📸 *Status publicado com sucesso no WhatsApp da Loja!*\nJá está visível para todos os contatos salvos por 24 horas.'
-          );
+          const msgOkStatus = temVideoAnexado
+            ? '🎬 *Status em vídeo publicado com sucesso no WhatsApp da Loja!*\nJá está visível para todos os contatos salvos por 24 horas.'
+            : '📸 *Status publicado com sucesso no WhatsApp da Loja!*\nJá está visível para todos os contatos salvos por 24 horas.';
+          await whatsappAdapter.enviarTextoUniversal(destinoEnvio, msgOkStatus);
         } else {
           await whatsappAdapter.enviarTextoUniversal(
             destinoEnvio,

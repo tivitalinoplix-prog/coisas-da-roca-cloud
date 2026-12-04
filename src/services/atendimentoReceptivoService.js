@@ -390,6 +390,9 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
     nomeCliente = '',
     telefoneReal = '',
     chaveCanonica = '',
+    lidOriginal = '',
+    sessionKey = '',
+    chavesGreeting = null,
     jaCumprimentou24h = undefined,
     campanhaAtiva = undefined,
   } = opcoes;
@@ -399,34 +402,57 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
     : { ...(sessaoOuHistorico || {}) };
 
   const chaveCooldown = chaveCanonica || telefoneReal || sessaoAtiva.clienteTelefone || '';
+  const listaChavesGreeting = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(chavesGreeting) ? chavesGreeting : []),
+        chaveCanonica,
+        telefoneReal,
+        lidOriginal,
+        sessionKey,
+        sessaoAtiva.clienteTelefone,
+      ].filter(Boolean)
+    )
+  );
+  const dataHojeBRT =
+    typeof redisService.obterDataHojeBRT === 'function'
+      ? redisService.obterDataHojeBRT()
+      : new Date().toISOString().slice(0, 10);
 
-  // Verifica janela de 24h na sessão se Redis não foi pré-checado
-  const VINTE_QUATRO_HORAS_MS = 24 * 60 * 60 * 1000;
-  let ultimaMsgTimestamp = null;
-  if (Array.isArray(sessaoAtiva.historico) && sessaoAtiva.historico.length > 0) {
-    const ultimaMsg = sessaoAtiva.historico[sessaoAtiva.historico.length - 1];
-    if (ultimaMsg?.timestamp) ultimaMsgTimestamp = Number(ultimaMsg.timestamp);
-  }
-  if (!ultimaMsgTimestamp && sessaoAtiva.atualizadoEm) {
-    const t = new Date(sessaoAtiva.atualizadoEm).getTime();
-    if (!Number.isNaN(t)) ultimaMsgTimestamp = t;
-  }
-  const expirou24h = Boolean(ultimaMsgTimestamp && (Date.now() - ultimaMsgTimestamp > VINTE_QUATRO_HORAS_MS));
-  if (expirou24h) {
-    sessaoAtiva.boasVindasEnviada = false;
+  // Verifica dia civil BRT na sessão (com fallback de 24h para sessões legadas)
+  if (sessaoAtiva.ultimoGreetingDiaBRT) {
+    sessaoAtiva.boasVindasEnviada = sessaoAtiva.ultimoGreetingDiaBRT === dataHojeBRT;
+  } else {
+    const VINTE_QUATRO_HORAS_MS = 24 * 60 * 60 * 1000;
+    let ultimaMsgTimestamp = null;
+    if (Array.isArray(sessaoAtiva.historico) && sessaoAtiva.historico.length > 0) {
+      const ultimaMsg = sessaoAtiva.historico[sessaoAtiva.historico.length - 1];
+      if (ultimaMsg?.timestamp) ultimaMsgTimestamp = Number(ultimaMsg.timestamp);
+    }
+    if (!ultimaMsgTimestamp && sessaoAtiva.atualizadoEm) {
+      const t = new Date(sessaoAtiva.atualizadoEm).getTime();
+      if (!Number.isNaN(t)) ultimaMsgTimestamp = t;
+    }
+    const expirou24h = Boolean(ultimaMsgTimestamp && (Date.now() - ultimaMsgTimestamp > VINTE_QUATRO_HORAS_MS));
+    if (expirou24h) {
+      sessaoAtiva.boasVindasEnviada = false;
+    }
   }
 
   let jaCumprimentou = jaCumprimentou24h !== undefined
     ? Boolean(jaCumprimentou24h)
     : Boolean(sessaoAtiva.boasVindasEnviada);
 
-  if (!jaCumprimentou && chaveCooldown && typeof redisService.verificarGreeting === 'function') {
+  if (!jaCumprimentou && listaChavesGreeting.length > 0 && typeof redisService.verificarGreeting === 'function') {
     try {
-      jaCumprimentou = await redisService.verificarGreeting(chaveCooldown);
+      jaCumprimentou = await redisService.verificarGreeting(listaChavesGreeting);
     } catch (_) {}
   }
 
   if (jaCumprimentou) {
+    if (listaChavesGreeting.length > 0 && typeof redisService.registrarGreeting === 'function') {
+      redisService.registrarGreeting(listaChavesGreeting).catch(() => {});
+    }
     return {
       resposta: '',
       silencioEscutadora: true,
@@ -435,7 +461,7 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
       pedidoFechado: false,
       enviarLocalizacao: false,
       dadosPedido: null,
-      sessaoAtualizada: { ...sessaoAtiva, boasVindasEnviada: true },
+      sessaoAtualizada: { ...sessaoAtiva, boasVindasEnviada: true, ultimoGreetingDiaBRT: dataHojeBRT },
       enviarLogo: false,
       tipoBotoes: null,
       produtosConsultados: [],
@@ -451,8 +477,8 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
   }
 
   if (campanha) {
-    if (chaveCooldown && typeof redisService.registrarGreeting === 'function') {
-      await redisService.registrarGreeting(chaveCooldown, 86400).catch(() => {});
+    if (listaChavesGreeting.length > 0 && typeof redisService.registrarGreeting === 'function') {
+      await redisService.registrarGreeting(listaChavesGreeting).catch(() => {});
     }
     return {
       resposta: '',
@@ -462,11 +488,35 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
       pedidoFechado: false,
       enviarLocalizacao: false,
       dadosPedido: null,
-      sessaoAtualizada: { ...sessaoAtiva, boasVindasEnviada: true },
+      sessaoAtualizada: { ...sessaoAtiva, boasVindasEnviada: true, ultimoGreetingDiaBRT: dataHojeBRT },
       enviarLogo: false,
       tipoBotoes: null,
       produtosConsultados: [],
     };
+  }
+
+  // Reserva atômica ANTES de enviar o cumprimento (elimina race condition entre 2 mensagens simultâneas ou aliases @lid/telefone)
+  if (listaChavesGreeting.length > 0) {
+    if (typeof redisService.reservarGreetingAtomico === 'function') {
+      const reservado = await redisService.reservarGreetingAtomico(listaChavesGreeting).catch(() => true);
+      if (!reservado) {
+        return {
+          resposta: '',
+          silencioEscutadora: true,
+          motivoSilencio: 'COOLDOWN_GREETING_24H',
+          transbordoHumano: false,
+          pedidoFechado: false,
+          enviarLocalizacao: false,
+          dadosPedido: null,
+          sessaoAtualizada: { ...sessaoAtiva, boasVindasEnviada: true, ultimoGreetingDiaBRT: dataHojeBRT },
+          enviarLogo: false,
+          tipoBotoes: null,
+          produtosConsultados: [],
+        };
+      }
+    } else if (typeof redisService.registrarGreeting === 'function') {
+      await redisService.registrarGreeting(listaChavesGreeting).catch(() => {});
+    }
   }
 
   const aberto = isHorarioComercialAberto();
@@ -476,10 +526,6 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
   const foraDeExpediente = !aberto && !testador;
 
   const respostaCumprimento = montarCumprimentoSimples(nomeCliente, { foraDeExpediente });
-
-  if (chaveCooldown && typeof redisService.registrarGreeting === 'function') {
-    await redisService.registrarGreeting(chaveCooldown, 86400).catch(() => {});
-  }
 
   return {
     resposta: respostaCumprimento,
@@ -492,6 +538,7 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
       ...sessaoAtiva,
       etapa: 'ESCUTADORA',
       boasVindasEnviada: true,
+      ultimoGreetingDiaBRT: dataHojeBRT,
     },
     enviarLogo: true,
     tipoBotoes: null,

@@ -239,6 +239,8 @@ async function enviarMensagemIndividualHumanizada({
   nome,
   templateSpintax,
   imagemBase64OuUrl = null,
+  videoBase64OuUrl = null,
+  videoObj = null,
   origemCampanha = 'GERAL',
 }) {
   const cleanPhone = String(telefone || '').replace(/[^0-9]/g, '');
@@ -269,10 +271,20 @@ async function enviarMensagemIndividualHumanizada({
 
   try {
     console.log(`📤 [Disparo Humanizado] Enviando para ${nome || 'Cliente'} (${cleanPhone})...`);
-    const retorno =
-      imagemBase64OuUrl && typeof whatsappAdapter?.enviarImagemUniversal === 'function'
-        ? await whatsappAdapter.enviarImagemUniversal(cleanPhone, imagemBase64OuUrl, textoFinal)
-        : await whatsappAdapter.enviarTextoUniversal(cleanPhone, textoFinal);
+    const temVideo = Boolean(videoBase64OuUrl || videoObj);
+    let retorno;
+    if (temVideo && typeof whatsappAdapter?.enviarVideoUniversal === 'function') {
+      retorno = await whatsappAdapter.enviarVideoUniversal(
+        cleanPhone,
+        videoBase64OuUrl || null,
+        textoFinal,
+        { videoObj: videoObj || null }
+      );
+    } else if (imagemBase64OuUrl && typeof whatsappAdapter?.enviarImagemUniversal === 'function') {
+      retorno = await whatsappAdapter.enviarImagemUniversal(cleanPhone, imagemBase64OuUrl, textoFinal);
+    } else {
+      retorno = await whatsappAdapter.enviarTextoUniversal(cleanPhone, textoFinal);
+    }
 
     await incrementarContadorDiarioPersistido();
 
@@ -295,11 +307,12 @@ async function enviarMensagemIndividualHumanizada({
         .catch((e) => console.warn('Aviso update cliente:', e.message));
 
       // Registra na tabela de conversas para histórico
+      const tipoMsgHistorico = temVideo ? 'video' : (imagemBase64OuUrl ? 'imagem' : 'texto');
       await pool
         .query(
           `INSERT INTO conversas (cliente_telefone, nome_cliente, mensagem_cliente, tipo_mensagem, resposta_ia, tempo_resposta_ms, criado_em)
-           VALUES ($1, $2, $3, 'texto', $4, 0, NOW());`,
-          [cleanPhone, nome, `[CAMPANHA: ${origemCampanha}]`, textoFinal]
+           VALUES ($1, $2, $3, $4, $5, 0, NOW());`,
+          [cleanPhone, nome, `[CAMPANHA: ${origemCampanha}]`, tipoMsgHistorico, textoFinal]
         )
         .catch((e) => console.warn('Aviso insert conversa:', e.message));
     }
@@ -318,6 +331,8 @@ async function executarCampanhaCoorte({
   tipoCoorte, // 'REATIVACAO_D15', 'CHURRASCO_SEXTA', 'DIA_A_DIA', 'AGUA_20L', 'OFERTA_RELAMPAGO_CHEFE'
   templateSpintax,
   imagemBase64OuUrl = null,
+  videoBase64OuUrl = null,
+  videoObj = null,
   limiteDisparos,
   limiteEnvios,
   forcarHorario = false, // true apenas para testes manuais
@@ -434,12 +449,14 @@ async function executarCampanhaCoorte({
       break;
     }
 
-    // A) Envio individual com personalização e imagem opcional
+    // A) Envio individual com personalização e mídia opcional (vídeo ou imagem)
     const resultado = await enviarMensagemIndividualHumanizada({
       telefone: c.telefone,
       nome: c.nome,
       templateSpintax,
       imagemBase64OuUrl,
+      videoBase64OuUrl,
+      videoObj,
       origemCampanha: tipoCoorte,
     });
 

@@ -11,7 +11,7 @@ const TTL_LID_MAP_SEG = 30 * 24 * 60 * 60; // 30 dias
 const TTL_VISION_PENDENTE_SEG = 10 * 60; // 10 minutos
 const TTL_PEDIDO_ATIVO_SEG = 12 * 60 * 60; // 12 horas
 const TTL_LOCK_SEG = 30; // 30 segundos
-const TTL_GREETING_SEG = 24 * 60 * 60; // 24 horas
+const TTL_GREETING_SEG = 26 * 60 * 60; // 26 horas (cobre dia civil BRT com margem)
 const TTL_OFERTA_RELAMPAGO_SEG = 12 * 60 * 60; // 12 horas
 const TTL_DISPAROS_DIA_SEG = 48 * 60 * 60; // 48 horas
 const TTL_ABORTAR_CAMPANHA_SEG = 60 * 60; // 1 hora
@@ -336,56 +336,160 @@ async function limparPreviaResumoPendente(chave) {
   await removerChaveJson(`resumo_pendente:${chave}`, 'resumo_pendente');
 }
 
-async function registrarGreeting(chave, ttlSeg = TTL_GREETING_SEG) {
-  if (!chave) return false;
-  const key = `greeting:${chave}`;
-  const ttl = Math.max(1, Number(ttlSeg) || TTL_GREETING_SEG);
-  let persistidoRedis = false;
+function expandirChavesGreeting(chavesOuUnica) {
+  const entrada = Array.isArray(chavesOuUnica) ? chavesOuUnica : [chavesOuUnica];
+  const ids = new Set();
 
-  if (isRedisConectado()) {
-    try {
-      await redisClient.set(key, '1', 'EX', ttl);
-      persistidoRedis = true;
-    } catch (err) {
-      console.warn('[Redis] Erro ao registrar greeting:', err.message);
+  for (const raw of entrada) {
+    const str = String(raw || '').trim();
+    if (!str) continue;
+
+    if (/^lid:/i.test(str) || /@lid$/i.test(str)) {
+      const digLid = str.replace(/^lid:/i, '').split('@')[0].replace(/\D/g, '');
+      if (digLid) ids.add(`lid:${digLid}`);
+      continue;
+    }
+
+    const semDominio = str.replace(/@.*$/, '');
+    const digitos = semDominio.replace(/\D/g, '');
+    if (digitos.length >= 10) {
+      ids.add(digitos);
+      if ((digitos.length === 10 || digitos.length === 11) && !digitos.startsWith('55')) {
+        ids.add(`55${digitos}`);
+      } else if ((digitos.length === 12 || digitos.length === 13) && digitos.startsWith('55')) {
+        ids.add(digitos.slice(2));
+      }
+    } else if (semDominio.trim()) {
+      ids.add(semDominio.trim().toLowerCase());
     }
   }
 
-  memGreetings.set(key, {
-    expiraEm: Date.now() + ttl * 1000,
-    persistidoRedis,
-  });
+  return Array.from(ids);
+}
+
+async function registrarGreeting(chavesOuUnica, ttlSeg = TTL_GREETING_SEG) {
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  if (ids.length === 0) return false;
+  const dataBRT = obterDataHojeBRT();
+  const ttl = Math.max(1, Number(ttlSeg) || TTL_GREETING_SEG);
+  const expiraEm = Date.now() + ttl * 1000;
+
+  for (const id of ids) {
+    const key = `greeting:${dataBRT}:${id}`;
+    let persistidoRedis = false;
+
+    if (isRedisConectado()) {
+      try {
+        await redisClient.set(key, '1', 'EX', ttl);
+        persistidoRedis = true;
+      } catch (err) {
+        console.warn('[Redis] Erro ao registrar greeting:', err.message);
+      }
+    }
+
+    memGreetings.set(key, {
+      expiraEm,
+      persistidoRedis,
+    });
+  }
   return true;
 }
 
-async function verificarGreeting(chave) {
-  if (!chave) return false;
-  const key = `greeting:${chave}`;
-  const local = memGreetings.get(key);
+async function verificarGreeting(chavesOuUnica) {
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  if (ids.length === 0) return false;
+  const dataBRT = obterDataHojeBRT();
+  const agora = Date.now();
 
-  if (isRedisConectado()) {
-    try {
-      const val = await redisClient.get(key);
-      if (val === '1') return true;
-      if (!local || local.persistidoRedis) {
-        memGreetings.delete(key);
-        return false;
+  for (const id of ids) {
+    const chavesCandidatas = [`greeting:${dataBRT}:${id}`, `greeting:${id}`];
+    for (const key of chavesCandidatas) {
+      const local = memGreetings.get(key);
+
+      if (isRedisConectado()) {
+        try {
+          const val = await redisClient.get(key);
+          if (val === '1') return true;
+          if (!local || local.persistidoRedis) {
+            memGreetings.delete(key);
+            continue;
+          }
+        } catch (err) {
+          console.warn('[Redis] Erro ao verificar greeting:', err.message);
+        }
       }
-    } catch (err) {
-      console.warn('[Redis] Erro ao verificar greeting:', err.message);
+
+      if (local && local.expiraEm > agora) return true;
+      memGreetings.delete(key);
     }
   }
 
-  if (local && local.expiraEm > Date.now()) return true;
-  memGreetings.delete(key);
   return false;
+}
+
+async function reservarGreetingAtomico(chavesOuUnica, ttlSeg = TTL_GREETING_SEG) {
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  if (ids.length === 0) return true;
+  const dataBRT = obterDataHojeBRT();
+  const ttl = Math.max(1, Number(ttlSeg) || TTL_GREETING_SEG);
+  const agora = Date.now();
+  const expiraEm = agora + ttl * 1000;
+  const keys = ids.map((id) => `greeting:${dataBRT}:${id}`);
+
+  // 1. Trava síncrona em memória ANTES de qualquer await (elimina race condition no mesmo processo)
+  for (const id of ids) {
+    const kDia = `greeting:${dataBRT}:${id}`;
+    const kLeg = `greeting:${id}`;
+    const locDia = memGreetings.get(kDia);
+    const locLeg = memGreetings.get(kLeg);
+    if ((locDia && locDia.expiraEm > agora) || (locLeg && locLeg.expiraEm > agora)) {
+      return false;
+    }
+  }
+  for (const key of keys) {
+    memGreetings.set(key, { expiraEm, persistidoRedis: false });
+  }
+
+  // 2. Reserva atômica SET NX no Redis (elimina race condition entre múltiplas réplicas)
+  if (isRedisConectado()) {
+    let jaExistia = false;
+    for (const key of keys) {
+      try {
+        const res = await redisClient.set(key, '1', 'EX', ttl, 'NX');
+        if (res === null) {
+          jaExistia = true;
+        }
+        memGreetings.set(key, { expiraEm, persistidoRedis: true });
+      } catch (err) {
+        console.warn('[Redis] Erro ao reservar greeting atômico:', err.message);
+      }
+    }
+    if (jaExistia) {
+      // Sincroniza todas as chaves aliased no Redis para bloquear futuros aliases
+      for (const key of keys) {
+        redisClient.set(key, '1', 'EX', ttl).catch(() => {});
+      }
+      return false;
+    }
+  }
+
+  return true;
 }
 
 async function salvarOfertaRelampago(ofertaObj) {
   if (!ofertaObj || typeof ofertaObj !== 'object') return false;
+  const copiaSegura = { ...ofertaObj };
+  // Proteção Redis: evita gravar base64 de vídeo gigante (>4MB) se já temos videoUrl ou videoObj para refresh
+  if (
+    typeof copiaSegura.base64Video === 'string' &&
+    copiaSegura.base64Video.length > 4 * 1024 * 1024 &&
+    (copiaSegura.videoUrl || copiaSegura.videoObj)
+  ) {
+    copiaSegura.base64Video = null;
+  }
   return salvarJsonComTtl(
     'config:oferta_relampago',
-    ofertaObj,
+    copiaSegura,
     TTL_OFERTA_RELAMPAGO_SEG,
     'oferta_relampago'
   );
@@ -988,6 +1092,9 @@ module.exports = {
   limparPreviaResumoPendente,
   registrarGreeting,
   verificarGreeting,
+  reservarGreetingAtomico,
+  expandirChavesGreeting,
+  obterDataHojeBRT,
   salvarOfertaRelampago,
   obterOfertaRelampago,
   incrementarDisparosDiaRedis,

@@ -1059,8 +1059,32 @@ async function executarImpressaoEscutadora({
   return true;
 }
 
+async function jaCumprimentouHojeNoBanco(chaves = []) {
+  if (!db?.pool || typeof db.pool.query !== 'function') return false;
+  const lista =
+    typeof redisService.expandirChavesGreeting === 'function'
+      ? redisService.expandirChavesGreeting(chaves)
+      : Array.from(new Set((Array.isArray(chaves) ? chaves : [chaves]).filter(Boolean).map((c) => String(c).trim())));
+  if (lista.length === 0) return false;
+  try {
+    const r = await db.pool.query(
+      `SELECT 1 FROM conversas
+       WHERE cliente_telefone = ANY($1::text[])
+         AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
+         AND COALESCE(resposta_ia, '') <> ''
+         AND resposta_ia NOT LIKE '[ESCUTADORA%'
+       LIMIT 1;`,
+      [lista]
+    );
+    return Boolean(r?.rows && r.rows.length > 0);
+  } catch (err) {
+    console.warn('[app] Aviso ao checar greeting no banco:', err.message);
+    return false;
+  }
+}
+
 /**
- * Executa o turno consolidado (APENAS 1º cumprimento + logo em 24h; ZERO Gemini para cliente, ZERO pedido autônomo).
+ * Executa o turno consolidado (APENAS 1º cumprimento + logo por dia BRT; ZERO Gemini para cliente, ZERO pedido autônomo).
  */
 async function executarTurnoConsolidado(chaveCanonica) {
   timersDebounceLocais.delete(chaveCanonica);
@@ -1082,9 +1106,38 @@ async function executarTurnoConsolidado(chaveCanonica) {
     const inicioMs = Date.now();
     const ultimoMeta = mensagensLote[mensagensLote.length - 1];
     const textoConsolidado = mensagensLote.map((m) => m.texto).filter(Boolean).join('\n');
-    const { destinoEnvio, telefoneReal, nomeCliente, isAudio } = ultimoMeta;
+    const { destinoEnvio, telefoneReal, nomeCliente, isAudio, lidOriginal } = ultimoMeta;
 
     if (!textoConsolidado) return;
+
+    // Coleta todas as chaves candidatas do cliente (incluindo mapeamento @lid -> telefone atualizado durante o debounce)
+    const chavesGreetingSet = new Set([chaveCanonica, telefoneReal, lidOriginal].filter(Boolean));
+    for (const m of mensagensLote) {
+      if (m.telefoneReal) chavesGreetingSet.add(m.telefoneReal);
+      if (m.lidOriginal) chavesGreetingSet.add(m.lidOriginal);
+      if (Array.isArray(m.chavesGreeting)) {
+        for (const c of m.chavesGreeting) {
+          if (c) chavesGreetingSet.add(c);
+        }
+      }
+    }
+    const lidParaResolver = normalizarChaveLid(lidOriginal || chaveCanonica);
+    if (lidParaResolver) {
+      const telMapeadoAgora = await buscarTelefoneLidPersistente(lidParaResolver).catch(() => null);
+      if (telMapeadoAgora) chavesGreetingSet.add(telMapeadoAgora);
+    }
+    const chavesGreeting = Array.from(chavesGreetingSet);
+
+    // Re-checa greeting (Redis/RAM + fallback PostgreSQL) imediatamente antes de processar/enviar
+    let jaCumprimentouAntes = typeof redisService.verificarGreeting === 'function'
+      ? await redisService.verificarGreeting(chavesGreeting)
+      : false;
+    if (!jaCumprimentouAntes) {
+      jaCumprimentouAntes = await jaCumprimentouHojeNoBanco(chavesGreeting);
+      if (jaCumprimentouAntes && typeof redisService.registrarGreeting === 'function') {
+        await redisService.registrarGreeting(chavesGreeting).catch(() => {});
+      }
+    }
 
     const sessaoAtiva = await redisService.obterSessao(chaveCanonica);
     if (nomeCliente && !sessaoAtiva.clienteNome) {
@@ -1095,6 +1148,9 @@ async function executarTurnoConsolidado(chaveCanonica) {
       nomeCliente: nomeCliente || sessaoAtiva.clienteNome || '',
       telefoneReal,
       chaveCanonica,
+      lidOriginal: lidOriginal || '',
+      chavesGreeting,
+      jaCumprimentou24h: jaCumprimentouAntes ? true : undefined,
     });
 
     if (await sincronizarPausaGlobal()) return;
@@ -1161,6 +1217,11 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
       sessionKey: normalizado?.sessionKey || '',
       isImage: normalizado?.isImage || false,
       base64Image: normalizado?.base64Image || null,
+      isVideo: Boolean(normalizado?.isVideo),
+      videoUrl: normalizado?.videoUrl || null,
+      base64Video: normalizado?.base64Video || null,
+      videoObj: normalizado?.videoObj || null,
+      videoMimeType: normalizado?.videoMimeType || null,
       fromMe: normalizado?.fromMe || false,
       isEdited: Boolean(normalizado?.isEdited),
       messageId: normalizado?.messageId || null,
@@ -1289,7 +1350,7 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       if (duplicada) return;
     }
 
-    const { chaveCanonica, destinoEnvio, telefoneReal } = await resolverIdentificadorUnificado(
+    const { chaveCanonica, destinoEnvio, telefoneReal, lidOriginal } = await resolverIdentificadorUnificado(
       normalizado,
       body
     );
@@ -1609,11 +1670,20 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       }
     }
 
-    // 9. Verifica se ainda precisa enviar o 1º cumprimento em 24h (caso contrário, fica 100% silencioso)
+    // 9. Verifica se ainda precisa enviar o 1º cumprimento do dia BRT (caso contrário, fica 100% silencioso)
+    const chavesGreeting = Array.from(
+      new Set([chaveCanonica, telefoneReal, lidOriginal, normalizado?.sessionKey, normalizado?.senderPhone].filter(Boolean))
+    );
     const emPausaChat = await redisService.estaEmPausa(chaveCanonica);
-    const jaCumprimentou = typeof redisService.verificarGreeting === 'function'
-      ? await redisService.verificarGreeting(chaveCanonica)
+    let jaCumprimentou = typeof redisService.verificarGreeting === 'function'
+      ? await redisService.verificarGreeting(chavesGreeting)
       : false;
+    if (!jaCumprimentou) {
+      jaCumprimentou = await jaCumprimentouHojeNoBanco(chavesGreeting);
+    }
+    if (jaCumprimentou && typeof redisService.registrarGreeting === 'function') {
+      redisService.registrarGreeting(chavesGreeting).catch(() => {});
+    }
     const campanhaRecente = typeof redisService.obterCampanhaEnviadaCliente === 'function'
       ? await redisService.obterCampanhaEnviadaCliente(telefoneReal || chaveCanonica)
       : null;
@@ -1642,6 +1712,8 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       texto: textoFinal,
       destinoEnvio,
       telefoneReal,
+      lidOriginal: lidOriginal || '',
+      chavesGreeting,
       nomeCliente: normalizado.pushName || '',
       isAudio: Boolean(normalizado.isAudio),
     });

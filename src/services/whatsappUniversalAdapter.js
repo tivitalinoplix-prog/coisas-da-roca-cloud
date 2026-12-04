@@ -297,6 +297,136 @@ async function enviarImagemUniversal(telefone, base64OuUrl, caption = '', opcoes
 }
 
 /**
+ * Envia vídeo (URL ou base64 MP4) via W-API (/message/send-video) ou Evolution,
+ * com timeout de 30s para vídeos de ~6-15MB e fallback gracioso para texto somente se falhar completamente.
+ */
+async function enviarVideoUniversal(telefone, videoBase64OuUrl, caption = '', opcoes = {}) {
+  const destino = formatarDestinoGateway(telefone);
+  if (!destino) return null;
+
+  let videoEntrada = videoBase64OuUrl ? String(videoBase64OuUrl).trim() : '';
+  const videoObj = opcoes && typeof opcoes === 'object' ? opcoes.videoObj : null;
+  const mimetype = String(opcoes?.mimetype || videoObj?.mimetype || 'video/mp4').trim();
+  const timeoutMs = Math.max(10000, Number(opcoes?.timeoutMs) || 30000);
+
+  if (!videoEntrada && videoObj && GATEWAY_TYPE === 'WAPI') {
+    const linkInfo = await baixarLinkMidiaWAPI(videoObj, 'video');
+    videoEntrada = linkInfo?.fileLink || linkInfo?.base64 || '';
+  }
+
+  if (!videoEntrada) {
+    return caption && !opcoes?.semFallbackTexto ? enviarTextoUniversal(telefone, caption) : null;
+  }
+
+  if (GATEWAY_TYPE === 'WAPI' && WAPI_INSTANCE_ID && WAPI_TOKEN) {
+    const montarCandidatosVideo = (rawVal) => {
+      const set = new Set();
+      const limpo = String(rawVal || '').trim();
+      if (!limpo) return [];
+      if (/^https?:\/\//i.test(limpo)) {
+        set.add(limpo);
+      } else {
+        const semPrefixo = limpo.replace(/^data:video\/[a-z0-9+.-]+;base64,/i, '');
+        const comPrefixoDataUri = /^data:video\//i.test(limpo) ? limpo : `data:${mimetype};base64,${semPrefixo}`;
+        set.add(comPrefixoDataUri);
+        set.add(limpo);
+        set.add(semPrefixo);
+      }
+      return Array.from(set).filter(Boolean);
+    };
+
+    const candidatosSet = new Set(montarCandidatosVideo(videoEntrada));
+    if (opcoes && typeof opcoes === 'object' && opcoes.fallbackUrl) {
+      candidatosSet.add(String(opcoes.fallbackUrl).trim());
+    }
+
+    const tentarEnvioWapiVideo = async (videoPayload) => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const url = `${WAPI_BASE_URL}/message/send-video?instanceId=${WAPI_INSTANCE_ID}`;
+        const bodyObj = {
+          phone: destino,
+          video: videoPayload,
+          caption: caption || '',
+        };
+        if (opcoes?.messageId) bodyObj.messageId = String(opcoes.messageId);
+        if (typeof opcoes?.delayMessage === 'number') bodyObj.delayMessage = opcoes.delayMessage;
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${WAPI_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(bodyObj),
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+        if (res.ok) {
+          return await lerRespostaGatewaySegura(res, 'WAPI send-video');
+        }
+        const errBody = await res.text().catch(() => '');
+        console.warn(`[WAPI Vídeo] HTTP ${res.status}:`, errBody.slice(0, 200));
+        return null;
+      } catch (err) {
+        clearTimeout(timeout);
+        console.warn('[WAPI Vídeo] Tentativa falhou:', err.message);
+        return null;
+      }
+    };
+
+    for (const videoPayload of Array.from(candidatosSet).filter(Boolean)) {
+      const enviado = await tentarEnvioWapiVideo(videoPayload);
+      if (enviado) return enviado;
+    }
+
+    // Se o link temporário expirou e temos videoObj, tenta re-obter fileLink uma vez
+    if (videoObj) {
+      const refreshed = await baixarLinkMidiaWAPI(videoObj, 'video', { forcarRefresh: true });
+      if (refreshed?.fileLink && !candidatosSet.has(refreshed.fileLink)) {
+        const enviadoRefresh = await tentarEnvioWapiVideo(refreshed.fileLink);
+        if (enviadoRefresh) return enviadoRefresh;
+      }
+    }
+  } else if (GATEWAY_TYPE === 'EVOLUTION') {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const url = `${EVOLUTION_URL}/message/sendMedia/${EVOLUTION_INSTANCE}`;
+      const mediaVal = /^https?:\/\//i.test(videoEntrada)
+        ? videoEntrada
+        : videoEntrada.replace(/^data:video\/[a-z0-9+.-]+;base64,/i, '');
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: EVOLUTION_KEY },
+        body: JSON.stringify({
+          number: destino,
+          mediatype: 'video',
+          mimetype,
+          caption: caption || '',
+          media: mediaVal,
+          fileName: opcoes?.fileName || 'video.mp4',
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.ok) {
+        return await lerRespostaGatewaySegura(res, 'EVOLUTION sendMedia (video)');
+      }
+    } catch (err) {
+      clearTimeout(timeout);
+      console.warn('[EVOLUTION Vídeo] Tentativa falhou:', err.message);
+    }
+  }
+
+  if (caption && !opcoes?.semFallbackTexto) {
+    return enviarTextoUniversal(telefone, caption);
+  }
+  return null;
+}
+
+/**
  * Envia pino de localização da loja no WhatsApp com fallback automático para link do Google Maps.
  */
 async function enviarLocalizacaoUniversal(to, loc = {}) {
@@ -486,13 +616,47 @@ async function enviarListaUniversal(to, { title = '', description = '', buttonTe
   return enviarTextoUniversal(to, linhas.join('\n').trim());
 }
 
-async function baixarMidiaWAPI(mediaObj, tipo = 'audio') {
-  if (!mediaObj || !mediaObj.mediaKey || !WAPI_INSTANCE_ID || !WAPI_TOKEN) return null;
+function obterMimetypePadraoMidia(tipo = 'audio') {
+  if (tipo === 'audio') return 'audio/ogg; codecs=opus';
+  if (tipo === 'sticker') return 'image/webp';
+  if (tipo === 'video') return 'video/mp4';
+  return 'image/jpeg';
+}
+
+/**
+ * Resolve o link temporário (fileLink) de uma mídia na W-API (/message/download-media).
+ * Para vídeos (~6-15MB), evita carregar o binário inteiro em base64 a menos que `opcoes.incluirBase64 === true`.
+ */
+async function baixarLinkMidiaWAPI(mediaObj, tipo = 'video', opcoes = {}) {
+  if (!mediaObj || typeof mediaObj !== 'object') return null;
+
+  const mimetype = String(mediaObj.mimetype || obterMimetypePadraoMidia(tipo)).trim();
+  const linkDireto = mediaObj.fileLink && /^https?:\/\//i.test(String(mediaObj.fileLink))
+    ? String(mediaObj.fileLink).trim()
+    : null;
+
+  if (linkDireto && !opcoes?.forcarRefresh && !opcoes?.incluirBase64) {
+    return {
+      fileLink: linkDireto,
+      base64: mediaObj.base64 || null,
+      mimetype,
+    };
+  }
+
+  if (!mediaObj.mediaKey || !WAPI_INSTANCE_ID || !WAPI_TOKEN) {
+    if (linkDireto) {
+      return { fileLink: linkDireto, base64: mediaObj.base64 || null, mimetype };
+    }
+    return null;
+  }
+
   const tiposTentativa = tipo === 'sticker' ? ['sticker', 'image'] : [tipo];
+  const timeoutDownloadLinkMs = tipo === 'video' ? 20000 : 10000;
+  const timeoutBinarioMs = tipo === 'video' ? 30000 : 15000;
 
   for (const tipoAtual of tiposTentativa) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
+    const timeout = setTimeout(() => controller.abort(), timeoutDownloadLinkMs);
     try {
       const url = `${WAPI_BASE_URL}/message/download-media?instanceId=${WAPI_INSTANCE_ID}`;
       const res = await fetch(url, {
@@ -505,7 +669,64 @@ async function baixarMidiaWAPI(mediaObj, tipo = 'audio') {
           mediaKey: mediaObj.mediaKey,
           directPath: mediaObj.directPath,
           url: mediaObj.URL || mediaObj.url,
-          mimetype: mediaObj.mimetype || (tipo === 'audio' ? 'audio/ogg; codecs=opus' : (tipo === 'sticker' ? 'image/webp' : 'image/jpeg')),
+          mimetype,
+          type: tipoAtual,
+        }),
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeout);
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (!data?.fileLink) continue;
+
+      const fileLink = String(data.fileLink).trim();
+      let base64 = mediaObj.base64 || null;
+
+      if (opcoes?.incluirBase64 && !base64) {
+        const binController = new AbortController();
+        const binTimeout = setTimeout(() => binController.abort(), timeoutBinarioMs);
+        try {
+          const mediaRes = await fetch(fileLink, { signal: binController.signal });
+          if (mediaRes.ok) {
+            const arrayBuffer = await mediaRes.arrayBuffer();
+            base64 = Buffer.from(arrayBuffer).toString('base64');
+          }
+        } finally {
+          clearTimeout(binTimeout);
+        }
+      }
+
+      return { fileLink, base64, mimetype };
+    } catch (err) {
+      clearTimeout(timeout);
+      console.warn(`[WAPI Media Link] Falha ao resolver ${tipoAtual}:`, err.message);
+    }
+  }
+  return null;
+}
+
+async function baixarMidiaWAPI(mediaObj, tipo = 'audio') {
+  if (!mediaObj || !mediaObj.mediaKey || !WAPI_INSTANCE_ID || !WAPI_TOKEN) return null;
+  const tiposTentativa = tipo === 'sticker' ? ['sticker', 'image'] : [tipo];
+  const timeoutMs = tipo === 'video' ? 30000 : 10000;
+
+  for (const tipoAtual of tiposTentativa) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const url = `${WAPI_BASE_URL}/message/download-media?instanceId=${WAPI_INSTANCE_ID}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${WAPI_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          mediaKey: mediaObj.mediaKey,
+          directPath: mediaObj.directPath,
+          url: mediaObj.URL || mediaObj.url,
+          mimetype: mediaObj.mimetype || obterMimetypePadraoMidia(tipo),
           type: tipoAtual,
         }),
         signal: controller.signal,
@@ -653,7 +874,7 @@ function extrairEnvelopeEditado(rawMsg = {}, reqBody = {}) {
   return { isEdited, innerMessage, editedTargetId };
 }
 
-function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, depth = 0) {
+function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, depth = 0, videoObj = null) {
   if (depth <= 5) {
     const nested =
       msgContent?.editedMessage?.message?.protocolMessage?.editedMessage ||
@@ -663,7 +884,13 @@ function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, d
       null;
     if (nested) {
       if (typeof nested === 'string' && nested.trim()) return nested.trim();
-      const txtNested = extrairTextoDePayload(nested, {}, nested?.imageMessage || imageObj, depth + 1);
+      const txtNested = extrairTextoDePayload(
+        nested,
+        {},
+        nested?.imageMessage || imageObj,
+        depth + 1,
+        nested?.videoMessage || videoObj
+      );
       if (txtNested) return txtNested;
     }
     if (depth === 0 && reqBody?.editedMessage) {
@@ -672,7 +899,13 @@ function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, d
       }
       if (typeof reqBody.editedMessage === 'object') {
         const inner = reqBody.editedMessage.message || reqBody.editedMessage;
-        const txtBodyEdit = extrairTextoDePayload(inner, {}, inner?.imageMessage || imageObj, depth + 1);
+        const txtBodyEdit = extrairTextoDePayload(
+          inner,
+          {},
+          inner?.imageMessage || imageObj,
+          depth + 1,
+          inner?.videoMessage || videoObj
+        );
         if (txtBodyEdit) return txtBodyEdit;
       }
     }
@@ -681,7 +914,8 @@ function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, d
         reqBody.data.update.message,
         {},
         reqBody.data.update.message?.imageMessage || imageObj,
-        depth + 1
+        depth + 1,
+        reqBody.data.update.message?.videoMessage || videoObj
       );
       if (txtUpd) return txtUpd;
     }
@@ -699,6 +933,9 @@ function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, d
     msgContent.listResponseMessage?.title ||
     msgContent.listResponseMessage?.singleSelectReply?.selectedRowId ||
     imageObj?.caption ||
+    videoObj?.caption ||
+    msgContent.videoMessage?.caption ||
+    msgContent.message?.videoMessage?.caption ||
     reqBody.editedText ||
     reqBody.newText ||
     reqBody.body ||
@@ -804,6 +1041,13 @@ async function normalizarPayloadWebhook(reqBody) {
     const editInfo = extrairEnvelopeEditado(rawMsg, reqBody);
     const msgContent = editInfo.innerMessage || rawMsg;
     const imageObj = msgContent.imageMessage || rawMsg.imageMessage || reqBody.data?.message?.imageMessage || null;
+    const videoObj =
+      msgContent.videoMessage ||
+      msgContent.message?.videoMessage ||
+      rawMsg.videoMessage ||
+      rawMsg.message?.videoMessage ||
+      reqBody.data?.message?.videoMessage ||
+      null;
     const stickerObj =
       msgContent.stickerMessage ||
       msgContent.message?.stickerMessage ||
@@ -819,10 +1063,17 @@ async function normalizarPayloadWebhook(reqBody) {
       reqBody.data?.message?.audioMessage ||
       reqBody.data?.message?.pttMessage ||
       null;
-    const text = extrairTextoDePayload(msgContent, reqBody, imageObj);
+    const text = extrairTextoDePayload(msgContent, reqBody, imageObj, 0, videoObj);
 
     const isAudio = Boolean(audioObj || reqBody.isAudio || ['audio', 'ptt'].includes(reqBody.type));
     const isImage = Boolean(imageObj || reqBody.isImage || reqBody.type === 'image');
+    const isVideo = Boolean(
+      videoObj ||
+      reqBody.isVideo ||
+      reqBody.type === 'video' ||
+      reqBody.messageType === 'videoMessage'
+    );
+    const videoMimeType = String(videoObj?.mimetype || 'video/mp4').trim();
     const isSticker = Boolean(stickerObj || reqBody.isSticker || reqBody.type === 'sticker' || reqBody.messageType === 'stickerMessage');
     const stickerSha256 = String(stickerObj?.fileSha256 || reqBody.fileSha256 || '').trim() || null;
     const stickerMimeType = String(stickerObj?.mimetype || 'image/webp').trim();
@@ -830,9 +1081,26 @@ async function normalizarPayloadWebhook(reqBody) {
 
     let base64Image = imageObj?.base64 || null;
     // Baixa imagem de cliente para OCR/lista de compras, fotos de comando com # ou fotos da loja
-    const isChatPropriaLoja = lojaNum && replyTarget.replace(/\D/g, '') === lojaNum;
+    const isChatPropriaLoja = Boolean(lojaNum && replyTarget.replace(/\D/g, '') === lojaNum);
     if (isImage && !base64Image && imageObj) {
       base64Image = (await baixarMidiaWAPI(imageObj, 'image')) || imageObj.jpegThumbnail || null;
+    }
+
+    // Evita baixar vídeos pesados (~6-15MB) de clientes aleatórios; resolve fileLink apenas para comandos #, fromMe ou chat da própria loja
+    const ehComandoOperacionalVideo = /^#/i.test(String(text || '').trim());
+    const deveResolverVideo = Boolean(isVideo && (ehComandoOperacionalVideo || fromMe || isChatPropriaLoja));
+    let videoUrl = (videoObj?.fileLink && /^https?:\/\//i.test(String(videoObj.fileLink)))
+      ? String(videoObj.fileLink).trim()
+      : (reqBody.videoUrl && /^https?:\/\//i.test(String(reqBody.videoUrl)) ? String(reqBody.videoUrl).trim() : null);
+    let base64Video = videoObj?.base64 || reqBody.videoBase64 || null;
+    if (deveResolverVideo && !videoUrl && videoObj) {
+      const linkInfo = await baixarLinkMidiaWAPI(videoObj, 'video');
+      if (linkInfo?.fileLink) {
+        videoUrl = linkInfo.fileLink;
+      }
+      if (!base64Video && linkInfo?.base64) {
+        base64Video = linkInfo.base64;
+      }
     }
 
     let base64Audio = audioObj?.base64 || reqBody.base64 || reqBody.audioBase64 || null;
@@ -866,6 +1134,11 @@ async function normalizarPayloadWebhook(reqBody) {
         text,
         isAudio,
         isImage,
+        isVideo,
+        videoObj,
+        videoMimeType,
+        videoUrl,
+        base64Video,
         isSticker,
         stickerObj,
         stickerSha256,
@@ -882,7 +1155,7 @@ async function normalizarPayloadWebhook(reqBody) {
       pushName = dadosContato?.name || dadosContato?.pushName || '';
     }
 
-    if (!text && !base64Audio && !isImage && !isSticker) return null;
+    if (!text && !base64Audio && !isImage && !isSticker && !isVideo) return null;
 
     return {
       origem: 'WAPI',
@@ -901,6 +1174,11 @@ async function normalizarPayloadWebhook(reqBody) {
       text,
       isAudio,
       isImage,
+      isVideo,
+      videoObj,
+      videoMimeType,
+      videoUrl,
+      base64Video,
       isSticker,
       stickerObj,
       stickerSha256,
@@ -928,20 +1206,37 @@ async function normalizarPayloadWebhook(reqBody) {
     const editInfoEvo = extrairEnvelopeEditado(rawMsgEvo, reqBody);
     const msgContentEvo = editInfoEvo.innerMessage || rawMsgEvo;
     const messageId = msgData.key?.id || reqBody.messageId || reqBody.id || null;
-    const text = extrairTextoDePayload(msgContentEvo, reqBody, msgContentEvo?.imageMessage);
+    const videoObjEvo =
+      msgContentEvo?.videoMessage ||
+      msgContentEvo?.message?.videoMessage ||
+      rawMsgEvo?.videoMessage ||
+      reqBody.data?.message?.videoMessage ||
+      null;
+    const text = extrairTextoDePayload(msgContentEvo, reqBody, msgContentEvo?.imageMessage, 0, videoObjEvo);
     if (reqBody.event === 'messages.update' && !text && !editInfoEvo.isEdited) return null;
 
     const stickerObjEvo = msgContentEvo?.stickerMessage || null;
     const isStickerEvo = Boolean(msgData.messageType === 'stickerMessage' || stickerObjEvo || reqBody.type === 'sticker');
     const isImage = Boolean(msgData.messageType === 'imageMessage' || reqBody.type === 'image');
-    const base64Image = msgContentEvo?.base64 || null;
+    const isVideoEvo = Boolean(
+      msgData.messageType === 'videoMessage' ||
+      videoObjEvo ||
+      reqBody.isVideo ||
+      reqBody.type === 'video'
+    );
+    const videoMimeTypeEvo = String(videoObjEvo?.mimetype || 'video/mp4').trim();
+    const videoUrlEvo = (videoObjEvo?.fileLink && /^https?:\/\//i.test(String(videoObjEvo.fileLink)))
+      ? String(videoObjEvo.fileLink).trim()
+      : (reqBody.videoUrl && /^https?:\/\//i.test(String(reqBody.videoUrl)) ? String(reqBody.videoUrl).trim() : null);
+    const base64VideoEvo = isVideoEvo ? (videoObjEvo?.base64 || msgContentEvo?.base64 || reqBody.videoBase64 || null) : null;
+    const base64Image = isImage ? (msgContentEvo?.base64 || null) : null;
     const isAudio = Boolean(
       msgData.messageType === 'audioMessage' ||
       msgContentEvo?.audioMessage ||
       reqBody.type === 'audio' ||
       reqBody.type === 'ptt'
     );
-    const base64Audio = msgContentEvo?.base64 || reqBody.base64 || reqBody.audioBase64 || null;
+    const base64Audio = isAudio ? (msgContentEvo?.base64 || reqBody.base64 || reqBody.audioBase64 || null) : null;
     const pushName = msgData.pushName || reqBody.pushName || reqBody.senderName || '';
     const senderAltEvo = String(msgData.key?.senderPn || msgData.key?.remoteJidAlt || '').replace(/@s\.whatsapp\.net/gi, '').replace(/[^0-9]/g, '');
     const senderLidEvo = /@lid/i.test(remoteJid) ? remoteJid : '';
@@ -964,6 +1259,11 @@ async function normalizarPayloadWebhook(reqBody) {
         text,
         isAudio,
         isImage,
+        isVideo: isVideoEvo,
+        videoObj: videoObjEvo,
+        videoMimeType: videoMimeTypeEvo,
+        videoUrl: videoUrlEvo,
+        base64Video: base64VideoEvo,
         isSticker: isStickerEvo,
         stickerObj: stickerObjEvo,
         stickerSha256: stickerObjEvo?.fileSha256 || null,
@@ -975,7 +1275,7 @@ async function normalizarPayloadWebhook(reqBody) {
       };
     }
 
-    if (!text && !base64Audio && !isImage && !isStickerEvo) return null;
+    if (!text && !base64Audio && !isImage && !isStickerEvo && !isVideoEvo) return null;
 
     return {
       origem: 'EVOLUTION',
@@ -994,6 +1294,11 @@ async function normalizarPayloadWebhook(reqBody) {
       text,
       isAudio,
       isImage,
+      isVideo: isVideoEvo,
+      videoObj: videoObjEvo,
+      videoMimeType: videoMimeTypeEvo,
+      videoUrl: videoUrlEvo,
+      base64Video: base64VideoEvo,
       isSticker: isStickerEvo,
       stickerObj: stickerObjEvo,
       stickerSha256: stickerObjEvo?.fileSha256 || null,
@@ -1051,13 +1356,55 @@ async function wapiPost(routePath, bodyObj = {}, timeoutMs = 8000) {
 }
 
 /**
- * 12. [FASE 2 DIOGO] Publica Imagem ou Texto no Status do WhatsApp (Stories 24h)
+ * 12. [FASE 2 DIOGO] Publica Vídeo, Imagem ou Texto no Status do WhatsApp (Stories 24h)
  */
-async function publicarStatusWhatsApp({ texto = '', base64OuUrlImagem = null } = {}) {
+async function publicarStatusWhatsApp({ texto = '', base64OuUrlImagem = null, base64OuUrlVideo = null, videoObj = null } = {}) {
   if (GATEWAY_TYPE !== 'WAPI') return { ok: false, motivo: 'GATEWAY_NAO_WAPI' };
 
-  // Tentativa 1: Rota dedicada de Status da W-API (imagem ou texto)
-  if (base64OuUrlImagem) {
+  // Tentativa de vídeo no Status (prioridade quando base64OuUrlVideo ou videoObj está presente)
+  let videoEntrada = base64OuUrlVideo ? String(base64OuUrlVideo).trim() : '';
+  if (!videoEntrada && videoObj) {
+    const linkInfo = await baixarLinkMidiaWAPI(videoObj, 'video');
+    videoEntrada = linkInfo?.fileLink || linkInfo?.base64 || '';
+  }
+
+  if (videoEntrada) {
+    const mime = String(videoObj?.mimetype || 'video/mp4').trim();
+    const normalizarVideoStatus = (rawVal) => {
+      const limpo = String(rawVal || '').trim();
+      if (!limpo) return '';
+      if (/^https?:\/\//i.test(limpo) || /^data:video\//i.test(limpo)) return limpo;
+      return `data:${mime};base64,${limpo}`;
+    };
+
+    const tentarPublicarVideo = async (videoPayload) => {
+      const r1 = await wapiPost('/status/send-video', {
+        video: videoPayload,
+        caption: texto || '',
+      }, 30000);
+      if (r1.ok && r1.data && !r1.data.error) return { ok: true, rota: '/status/send-video', data: r1.data };
+
+      const r2 = await wapiPost('/message/send-video', {
+        phone: 'status@broadcast',
+        video: videoPayload,
+        caption: texto || '',
+      }, 30000);
+      if (r2.ok && r2.data && !r2.data.error) return { ok: true, rota: 'status@broadcast (video)', data: r2.data };
+      return null;
+    };
+
+    const videoPayload = normalizarVideoStatus(videoEntrada);
+    const resVid = await tentarPublicarVideo(videoPayload);
+    if (resVid) return resVid;
+
+    if (videoObj) {
+      const refreshed = await baixarLinkMidiaWAPI(videoObj, 'video', { forcarRefresh: true });
+      if (refreshed?.fileLink && refreshed.fileLink !== videoPayload) {
+        const resRefresh = await tentarPublicarVideo(refreshed.fileLink);
+        if (resRefresh) return resRefresh;
+      }
+    }
+  } else if (base64OuUrlImagem) {
     const r1 = await wapiPost('/status/send-image', {
       image: base64OuUrlImagem,
       caption: texto || '',
@@ -1097,12 +1444,14 @@ module.exports = {
   obterDadosContato,
   enviarTextoUniversal,
   enviarImagemUniversal,
+  enviarVideoUniversal,
   enviarLocalizacaoUniversal,
   enviarBotoesUniversal,
   enviarListaUniversal,
   enviarPixUniversal,
   normalizarPayloadWebhook,
   baixarMidiaWAPI,
+  baixarLinkMidiaWAPI,
   verificarTelefoneWAPI,
   listarContatosWAPI,
   formatarDestinoGateway,

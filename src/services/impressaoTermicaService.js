@@ -174,13 +174,13 @@ function montarComandaEscPos(pedido) {
   appendTexto('COISAS DA ROCA - PEDIDO WHATSAPP', 'CENTER', true, 'DOUBLE_HEIGHT');
   appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
   appendTexto(`PEDIDO : #${pedido.pedidoId}`, 'LEFT', true, 'DOUBLE_HEIGHT');
-  appendTexto(`DATA   : ${dataHora}`, 'LEFT', false, 'NORMAL');
+  appendQuebrado(`DATA   : ${dataHora}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   appendQuebrado(`CLIENTE: ${pedido.clienteNome}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   if (pedido.clienteTelefone) {
     const contatoExibicao = formatarTelefoneContato(pedido.clienteTelefone);
-    appendTexto(`CONTATO: ${contatoExibicao}`, 'LEFT', true, 'NORMAL');
+    appendQuebrado(`CONTATO: ${contatoExibicao}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   }
-  appendQuebrado(`ENTREGA: ${pedido.enderecoEntrega || 'Retirada no Balcao'}`, 'LEFT', true, 'NORMAL', '         ');
+  appendQuebrado(`ENTREGA: ${pedido.enderecoEntrega || 'Retirada no Balcao'}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   appendQuebrado(`PGTO   : ${pedido.formaPagamento || 'A combinar'}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   appendTexto(LINHA_SIMPLES_SEP, 'CENTER', false, 'NORMAL');
 
@@ -211,7 +211,7 @@ function montarComandaEscPos(pedido) {
 
   appendTexto(LINHA_SIMPLES_SEP, 'CENTER', false, 'NORMAL');
   if (pedido.observacoesGerais) {
-    appendQuebrado(`OBS    : ${pedido.observacoesGerais}`, 'LEFT', true, 'NORMAL', '         ');
+    appendQuebrado(`OBS    : ${pedido.observacoesGerais}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   }
   if (temItemPesavel) {
     appendTexto('TOTAL PESO: ________  VALOR R$: _________', 'LEFT', true, 'NORMAL');
