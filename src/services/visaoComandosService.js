@@ -30,7 +30,7 @@ Responda ESTRITAMENTE com um objeto JSON válido (sem markdown):
   "sugestoes_substituicao": ["Alcatra", "Coxão Mole"]
 }`;
 
-  const modelos = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const modelos = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
 
   for (const apiKey of chaves) {
     for (const modelName of modelos) {

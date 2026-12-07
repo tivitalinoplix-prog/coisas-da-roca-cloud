@@ -22,6 +22,7 @@ const whatsappAdapter = require('./whatsappUniversalAdapter');
 const disparoHumanizadoService = require('./disparoHumanizadoService');
 const redisService = require('./redisService');
 const impressaoTermicaService = require('./impressaoTermicaService');
+const { executarFechamentoExpediente } = require('./fechamentoExpedienteService');
 const { extrairPedidoEstruturadoEscutadora } = require('./atendimentoReceptivoService');
 const {
   obterCampanhaPorAlias,
@@ -39,16 +40,34 @@ try {
 // Fallback em RAM caso Redis esteja temporariamente indisponível
 let ofertaRelampagoMemFallback = null;
 
+// Mapa fixo de LIDs verificados da gerência e loja (imune a reinício de Redis ou Cenário 2 W-API)
+const LIDS_AUTORIZADOS_MAP = {
+  'lid:214516470173898': '5522999766763', // Diogo Farah (Proprietário)
+  'lid:173679971422247': '5522998586180', // Thiago Vitalino (Engenharia)
+  'lid:99746387607644': '5522997621921',  // WhatsApp Oficial Coisas da Roça
+};
+
 /**
- * Verifica se o telefone é do Diogo (Proprietário), Txai (Engenharia) ou da própria Loja
+ * Verifica se o telefone ou @lid é do Diogo (Proprietário), Thiago (Engenharia) ou da própria Loja
  */
 function isTelefoneComandoAutorizado(telefoneOuChave = '') {
+  const lidNorm = normalizarChaveLid(telefoneOuChave);
+  if (lidNorm && LIDS_AUTORIZADOS_MAP[lidNorm]) return true;
+
   const limpo = String(telefoneOuChave || '').replace(/@.*$/, '').replace(/\D/g, '');
   if (!limpo || limpo.length < 7) return false;
 
+  if (
+    limpo === '214516470173898' ||
+    limpo === '173679971422247' ||
+    limpo === '99746387607644'
+  ) {
+    return true;
+  }
+
   return (
     limpo.endsWith('99766763') || // Diogo Farah (+55 22 99976-6763)
-    limpo.endsWith('98586180') || // Txai Vitalino (+55 22 99858-6180)
+    limpo.endsWith('98586180') || // Thiago Vitalino (+55 22 99858-6180)
     limpo.endsWith('7621921') || // Balcão Loja (+55 22 99762-1921)
     limpo.endsWith('97621921') // Balcão Loja
   );
@@ -73,13 +92,26 @@ async function resolverTelefoneDeEntrada(valor = '') {
   if (!str) return '';
 
   const lidKey = normalizarChaveLid(str);
-  if (lidKey && typeof redisService?.obterTelefonePorLid === 'function') {
-    const mapeado = await redisService.obterTelefonePorLid(lidKey).catch(() => null);
-    if (mapeado) return String(mapeado);
-    if (str !== lidKey) {
-      const mapeadoBruto = await redisService.obterTelefonePorLid(str).catch(() => null);
-      if (mapeadoBruto) return String(mapeadoBruto);
+  if (lidKey) {
+    if (LIDS_AUTORIZADOS_MAP[lidKey]) return LIDS_AUTORIZADOS_MAP[lidKey];
+
+    if (typeof redisService?.obterTelefonePorLid === 'function') {
+      const mapeado = await redisService.obterTelefonePorLid(lidKey).catch(() => null);
+      if (mapeado) return String(mapeado);
+      if (str !== lidKey) {
+        const mapeadoBruto = await redisService.obterTelefonePorLid(str).catch(() => null);
+        if (mapeadoBruto) return String(mapeadoBruto);
+      }
     }
+
+    if (db?.pool && typeof db.pool.query === 'function') {
+      try {
+        const r = await db.pool.query('SELECT telefone FROM lid_telefone_map WHERE lid = $1 LIMIT 1', [lidKey]);
+        const telDb = r?.rows?.[0]?.telefone;
+        if (telDb) return String(telDb);
+      } catch (_) {}
+    }
+
     return '';
   }
 
@@ -462,11 +494,13 @@ async function processarComandoDiogo({
     }
 
     const msgMenu =
-      `🎛️ *CENTRAL DO DIOGO & JUSSARA — NOVA ROTA v3.1*\n\n` +
-      `🟢 *Controle Geral*\n` +
-      `• *#ativar* — Liga cumprimento 24h + escutadora\n` +
-      `• *#pausar* — Pausa automação receptiva global\n` +
+      `🎛️ *CENTRAL DO DIOGO & JUSSARA — NOVA ROTA v3.3*\n\n` +
+      `🟢 *Controle & Relatórios (Celular do Diogo)*\n` +
+      `• *#fechamento* (ou *#relatorio*) — Resumo das vendas e cortes do dia\n` +
       `• *#metricas* — Placar de clientes, pedidos, fila e envios\n` +
+      `• *#falta [corte]* / *#tem [corte]* — Marca ou libera item em falta\n` +
+      `• *#preco [corte] [valor]* — Atualiza preço do dia\n` +
+      `• *#ativar* / *#pausar* — Liga ou pausa cumprimento + escutadora\n` +
       `• *#campanha_auto on/off* — Liga ou desliga crons automáticos\n\n` +
       `📢 *Máquina de Vendas Ativas*\n` +
       `• *#planejar* — Sugere a campanha ideal de hoje e salva rascunho\n` +
@@ -477,9 +511,9 @@ async function processarComandoDiogo({
       `• *#parar_disparo* — Aborta disparo em andamento\n` +
       `• *#status [legenda]* (+ foto/vídeo) — Publica no Status 24h da loja\n\n` +
       `🖨️ *Balcão & Etiquetas (Jussara)*\n` +
-      `• *#resumo* — Monta o Resumo do Pedido sem inventar preços\n` +
-      `• _Edite a mensagem no WhatsApp ou cole o Resumo corrigido_ (sem precisar de *#etiqueta*) ➔ captura automática (reage com ✏️)\n` +
-      `• *Pedido confirmado!* / *#imprimir* — Imprime na Bematech do Caixa 1\n` +
+      `• *#resumo* — Monta o Resumo do Pedido (puxando endereço salvo p/ confirmar)\n` +
+      `• *Figurinha "Pedido Confirmado"* / *Pedido confirmado!* — Imprime no Caixa 1 e posta o Resumo na conversa\n` +
+      `• _Edite o Resumo no WhatsApp_ ➔ captura automática (✏️ / 🖨️)\n` +
       `• *#etiqueta [texto]* — Impressão manual estruturada na hora`;
 
     await whatsappAdapter.enviarTextoUniversal(destinoEnvio, msgMenu);
@@ -936,6 +970,30 @@ async function processarComandoDiogo({
       (m.errosDb.length > 0 ? `\n\n⚠️ _Aviso DB:_ ${m.errosDb.join(' | ')}` : '');
 
     await whatsappAdapter.enviarTextoUniversal(destinoEnvio, msgMetricas);
+    return true;
+  }
+
+  // --------------------------------------------------------------------------
+  // 8.5 #FECHAMENTO / #RELATORIO / #VENDAS (Resumo das vendas do dia no celular)
+  // --------------------------------------------------------------------------
+  if (
+    lower === '#fechamento' ||
+    lower.startsWith('#fechamento ') ||
+    lower === '#relatorio' ||
+    lower === '#relatório' ||
+    lower === '#vendas'
+  ) {
+    if (!isAutorizado) {
+      await whatsappAdapter.enviarTextoUniversal(destinoEnvio, '⛔ *Comando restrito ao Diogo.*');
+      return true;
+    }
+
+    const deveImprimirFita = /\b(imprimir|fita|cupom|termica|térmica)\b/i.test(lower);
+    await executarFechamentoExpediente({
+      destinoWhatsapp: destinoEnvio,
+      enviarWhatsapp: true,
+      enfileirarFita: deveImprimirFita,
+    });
     return true;
   }
 

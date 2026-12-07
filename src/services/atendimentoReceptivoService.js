@@ -50,22 +50,22 @@ function selecionarModelosSwarm(textoMensagem = '', historico = []) {
     (txt.includes('[áudio') && txt.length >= 110);
 
   const maestroPrincipal = process.env.GEMINI_MODEL_MAESTRO || 'gemini-2.5-flash';
-  const executorRapido = process.env.GEMINI_MODEL_EXECUTOR || 'gemini-2.5-flash-lite';
+  const executorRapido = process.env.GEMINI_MODEL_EXECUTOR || 'gemini-3.5-flash-lite';
 
   if (temMultiplosPesos || temTrocaOuRemocao || isFotoListaOuAudioLongo || qtdTurnos >= 6) {
     return [
       maestroPrincipal,
       'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-2.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
     ];
   }
 
   return [
     executorRapido,
-    'gemini-2.5-flash-lite',
+    'gemini-3.5-flash-lite',
     'gemini-2.5-flash',
-    'gemini-2.0-flash',
+    'gemini-3.5-flash',
   ];
 }
 
@@ -330,9 +330,9 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
     throw new Error('Nenhuma GEMINI_API_KEY configurada no ambiente.');
   }
 
-  const padrao = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+  const padrao = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash'];
   const modelos = Array.isArray(modelosPrioritarios) && modelosPrioritarios.length
-    ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^gemini-(?:2\.5|3\.)/i.test(String(m))))))
+    ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^(?:gemini-3\.5-flash(?:-lite)?|gemini-2\.5-flash)$/i.test(String(m))))))
     : padrao;
   if (!modelos.length) modelos.push(...padrao);
 
@@ -343,7 +343,7 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
 
     for (const modelName of modelos) {
       const controller = new AbortController();
-      const timeoutMs = 15000;
+      const timeoutMs = 8000;
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
@@ -926,7 +926,7 @@ Responda APENAS com JSON válido (sem markdown):
     const rawJson = await chamarGeminiComResiliencia(
       systemInstruction,
       [{ role: 'user', parts: [{ text: textoBase }] }],
-      ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'],
+      ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash'],
       { responseMimeType: 'application/json', temperature: 0.0 }
     );
     const limpo = String(rawJson).replace(/```json/gi, '').replace(/```/g, '').trim();
@@ -954,7 +954,7 @@ Responda APENAS com JSON válido (sem markdown):
  * Formata a prévia limpa do pedido para revisão da Jussara e do cliente no WhatsApp (`#resumo`).
  * Nunca inventa ou estima valores não ditos na conversa.
  */
-function formatarResumoPedidoWhatsApp(pedido = {}) {
+function formatarResumoPedidoWhatsApp(pedido = {}, opcoes = {}) {
   const itens = Array.isArray(pedido.itens) ? pedido.itens : [];
   const linhasItens = itens.map((it) => {
     const qtd = String(it.quantidade || '1').trim();
@@ -969,15 +969,30 @@ function formatarResumoPedidoWhatsApp(pedido = {}) {
     return `• *${qtdDisplay} - ${nome}*${prepTxt}${precoTxt}`;
   });
 
-  const entrega = pedido.enderecoEntrega && pedido.enderecoEntrega !== 'A confirmar'
-    ? pedido.enderecoEntrega
-    : '_A confirmar_';
-  const pgto = pedido.formaPagamento && pedido.formaPagamento !== 'A confirmar'
-    ? pedido.formaPagamento
+  const temEntregaValida =
+    pedido.enderecoEntrega &&
+    pedido.enderecoEntrega !== 'A confirmar' &&
+    pedido.enderecoEntrega !== 'Entrega / Balcao (Verificar conversa)';
+  const sufixoConfirmarEnd = pedido.enderecoPendenteConfirmacao
+    ? ' _(endereço salvo — confirma entrega neste endereço?)_'
+    : '';
+  const entrega = temEntregaValida
+    ? `${pedido.enderecoEntrega}${sufixoConfirmarEnd}`
     : '_A confirmar_';
 
+  const pgto =
+    pedido.formaPagamento &&
+    pedido.formaPagamento !== 'A confirmar' &&
+    pedido.formaPagamento !== 'Confirmado no Balcao'
+      ? pedido.formaPagamento
+      : (opcoes?.impressoDireto && pedido.formaPagamento ? pedido.formaPagamento : '_A confirmar_');
+
+  const titulo = opcoes?.codigoExibicao
+    ? `> *Resumo do Pedido (#${opcoes.codigoExibicao})*`
+    : '> *Resumo do Pedido*';
+
   const partes = [
-    '> *Resumo do Pedido*',
+    titulo,
     ...linhasItens,
     '',
     `📍 *Entrega:* ${entrega}`,
@@ -988,10 +1003,21 @@ function formatarResumoPedidoWhatsApp(pedido = {}) {
     partes.push(`📝 *Obs:* ${pedido.observacoesGerais}`);
   }
 
-  partes.push(
-    '',
-    '_Por favor, confira os itens e detalhes acima. Se precisar ajustar algo é só avisar; se estiver tudo certinho, basta confirmar o pedido por aqui!_'
-  );
+  if (opcoes?.impressoDireto) {
+    partes.push(
+      '',
+      pedido.enderecoPendenteConfirmacao
+        ? '_Seu pedido já entrou em separação no nosso balcão! Por favor, confirme se o endereço salvo acima é esse mesmo ou se precisa ajustar algum item._'
+        : '_Seu pedido já entrou em separação no nosso balcão! Confira os detalhes acima e, se precisar ajustar algo, é só avisar por aqui._'
+    );
+  } else {
+    partes.push(
+      '',
+      pedido.enderecoPendenteConfirmacao
+        ? '_Por favor, confira os itens e confirme se o endereço salvo acima está correto antes de fecharmos o pedido!_'
+        : '_Por favor, confira os itens e detalhes acima. Se precisar ajustar algo é só avisar; se estiver tudo certinho, basta confirmar o pedido por aqui!_'
+    );
+  }
 
   return partes.join('\n');
 }

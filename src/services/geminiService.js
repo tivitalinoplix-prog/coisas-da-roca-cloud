@@ -24,10 +24,10 @@ async function processarAudioComGemini(base64Audio, clienteTelefone, apiKey = nu
 
   const envExecutor = process.env.GEMINI_MODEL_EXECUTOR || process.env.GEMINI_MODEL;
   const modelosAudio = Array.from(new Set([
-    (envExecutor && /^gemini-(?:2\.5|3\.)/i.test(envExecutor)) ? envExecutor : 'gemini-3.5-flash-lite',
+    (envExecutor && /^(?:gemini-3\.5-flash(?:-lite)?|gemini-2\.5-flash)$/i.test(envExecutor)) ? envExecutor : 'gemini-3.5-flash-lite',
     'gemini-3.5-flash-lite',
+    'gemini-2.5-flash',
     'gemini-3.5-flash',
-    'gemini-3.8-flash',
   ]));
 
   const promptSystem = `Você é o Principal Especialista de Balcão e Ingestão Multimodal do Açougue e Mercearia Coisas da Roça (Macaé/RJ).
@@ -65,7 +65,7 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem backticks):
   for (const chave of chaves) {
     for (const mod of modelosAudio) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
+      const timeout = setTimeout(() => controller.abort(), 8000);
       try {
         const generationConfig = {
           temperature: 0.1,
@@ -142,11 +142,11 @@ async function lerListaComprasImagem(imageUrl) {
 
     if (!base64Img) return '';
 
-    const modelosVision = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+    const modelosVision = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash'];
     for (const apiKey of chaves) {
       for (const mod of modelosVision) {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 15000);
+        const timeout = setTimeout(() => controller.abort(), 8000);
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${apiKey}`;
           const r = await fetch(url, {
@@ -187,7 +187,7 @@ async function verificarFigurinhaPedidoConfirmado(base64Sticker, mimeType = 'ima
 
   const cleanBase64 = String(base64Sticker).replace(/^data:image\/[a-z0-9+.-]+;base64,/i, '');
   const cleanMime = String(mimeType || 'image/webp').split(';')[0].trim() || 'image/webp';
-  const modelos = ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-2.5-flash-lite'];
+  const modelos = ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   const prompt =
     'Analise esta figurinha/imagem de WhatsApp. Ela é a figurinha de confirmação de pedido da loja "Açougue e Mercearia Coisas da Roça" / "ACR" contendo o texto "Pedido Confirmado" (ou equivalente inequívoco de pedido confirmado)? Responda ESTRITAMENTE JSON: {"ehFigurinhaPedidoConfirmado": boolean, "texto": "..."}';
 

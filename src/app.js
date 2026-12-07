@@ -11,6 +11,7 @@ const {
   extrairPedidoEstruturadoEscutadora,
   formatarResumoPedidoWhatsApp,
   isConfirmacaoNaturalCliente,
+  validarEnderecoEntrega,
 } = require('./services/atendimentoReceptivoService');
 const redisService = require('./services/redisService');
 const visaoComandosService = require('./services/visaoComandosService');
@@ -131,7 +132,10 @@ function isContatoEquipePorTelefone(identificador = '', telefoneReal = '') {
   const candidatos = [identificador, telefoneReal].filter(Boolean);
   for (const cand of candidatos) {
     const str = String(cand).trim();
-    if (!str || str.startsWith('lid:')) continue;
+    if (!str) continue;
+    // LIDs fixos do Diogo (214516470173898) e da própria Loja (99746387607644) nunca recebem greeting de cliente
+    if (str.includes('214516470173898') || str.includes('99746387607644')) return true;
+    if (str.startsWith('lid:')) continue;
     const digitos = str.replace(/@.*$/, '').replace(/\D/g, '');
     if (digitos.length < 8 || digitos.length > 13) continue;
     const ultimos8 = digitos.slice(-8);
@@ -143,12 +147,20 @@ function isContatoEquipePorTelefone(identificador = '', telefoneReal = '') {
 
 function isTelefoneAutorizadoFallback(telefoneOuChave = '') {
   const str = String(telefoneOuChave || '').trim();
-  if (!str || str.startsWith('lid:')) return false;
+  if (!str) return false;
+  if (
+    str.includes('214516470173898') || // Diogo Farah (@lid)
+    str.includes('173679971422247') || // Thiago Vitalino (@lid)
+    str.includes('99746387607644')     // Loja (@lid)
+  ) {
+    return true;
+  }
+  if (str.startsWith('lid:')) return false;
   const limpo = str.replace(/@.*$/, '').replace(/\D/g, '');
   if (!limpo || limpo.length < 7 || limpo.length > 13) return false;
   return (
     limpo.endsWith('99766763') || // Diogo Farah
-    limpo.endsWith('98586180') || // Txai Vitalino
+    limpo.endsWith('98586180') || // Thiago Vitalino
     limpo.endsWith('7621921') || // Balcão Loja
     limpo.endsWith('97621921')
   );
@@ -750,11 +762,168 @@ async function extrairTextoMidiaInbound(normalizado, chaveCanonica, telefoneReal
   return partes.join('\n').trim();
 }
 
+let colunaEnderecoClientesGarantida = false;
+
+async function garantirColunaEnderecoClientes() {
+  if (colunaEnderecoClientesGarantida || !db?.pool) return false;
+  try {
+    await db.pool.query('ALTER TABLE clientes ADD COLUMN IF NOT EXISTS endereco_padrao TEXT;');
+    colunaEnderecoClientesGarantida = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function limparDecoracaoEnderecoMemoria(enderecoStr = '') {
+  return String(enderecoStr || '')
+    .replace(/^\[CONFIRMAR\s+END\.?\]\s*/i, '')
+    .replace(/\s*_\(endere[çc]o salvo[^)]*\)_\s*$/i, '')
+    .trim();
+}
+
+function ehEnderecoDomiciliarReal(enderecoStr = '') {
+  const limpo = limparDecoracaoEnderecoMemoria(enderecoStr);
+  if (!limpo || limpo === 'A confirmar' || /Verificar conversa/i.test(limpo)) return false;
+  if (typeof validarEnderecoEntrega === 'function') {
+    const v = validarEnderecoEntrega(limpo, false);
+    return Boolean(v && v.valido && v.tipo === 'ENTREGA_DOMICILIO');
+  }
+  return limpo.length >= 10 && !/balc[aã]o|retira/i.test(limpo);
+}
+
+async function salvarEnderecoContatoPersistente(chaves = [], enderecoBruto = '', nomeCliente = '') {
+  const endLimpo = limparDecoracaoEnderecoMemoria(enderecoBruto);
+  if (!ehEnderecoDomiciliarReal(endLimpo)) return false;
+
+  const listaChaves = Array.from(new Set((Array.isArray(chaves) ? chaves : [chaves]).filter(Boolean)));
+  if (typeof redisService.salvarEnderecoCliente === 'function') {
+    await redisService.salvarEnderecoCliente(listaChaves, endLimpo).catch(() => {});
+  }
+
+  if (db?.pool) {
+    await garantirColunaEnderecoClientes();
+    const tels = listaChaves
+      .map((c) => normalizarTelefoneBrDigits(c))
+      .filter((v, i, a) => Boolean(v && a.indexOf(v) === i));
+
+    for (const tel of tels) {
+      await db.pool.query(
+        `INSERT INTO clientes (telefone, nome, endereco_padrao, ultima_compra, opt_out)
+         VALUES ($1, $2, $3, NOW(), false)
+         ON CONFLICT (telefone) DO UPDATE SET
+           endereco_padrao = EXCLUDED.endereco_padrao,
+           nome = COALESCE(NULLIF(EXCLUDED.nome, ''), clientes.nome);`,
+        [tel, nomeCliente && !/^Cliente/i.test(nomeCliente) ? nomeCliente : null, endLimpo]
+      ).catch(() => {});
+    }
+  }
+  return true;
+}
+
+async function obterEnderecoContatoPersistente(chaves = []) {
+  const listaChaves = Array.from(new Set((Array.isArray(chaves) ? chaves : [chaves]).filter(Boolean)));
+  if (!listaChaves.length) return null;
+
+  if (typeof redisService.obterEnderecoCliente === 'function') {
+    const emRedis = await redisService.obterEnderecoCliente(listaChaves).catch(() => null);
+    if (emRedis) return limparDecoracaoEnderecoMemoria(emRedis);
+  }
+
+  if (db?.pool) {
+    try {
+      await garantirColunaEnderecoClientes();
+      const cands = typeof redisService.expandirChavesGreeting === 'function'
+        ? redisService.expandirChavesGreeting(listaChaves).filter((k) => !k.startsWith('lid:'))
+        : listaChaves.map((c) => String(c).replace(/\D/g, '')).filter(Boolean);
+
+      if (cands.length > 0) {
+        const r = await db.pool.query(
+          `SELECT endereco_padrao FROM clientes
+           WHERE telefone = ANY($1::text[])
+             AND COALESCE(endereco_padrao, '') <> ''
+           LIMIT 1;`,
+          [cands]
+        );
+        const endDb = r?.rows?.[0]?.endereco_padrao;
+        if (endDb && String(endDb).trim()) {
+          const limpo = limparDecoracaoEnderecoMemoria(endDb);
+          if (typeof redisService.salvarEnderecoCliente === 'function') {
+            await redisService.salvarEnderecoCliente(listaChaves, limpo).catch(() => {});
+          }
+          return limpo;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function buscarAliasesBidirecionaisLid(chaves = []) {
+  if (!db?.pool || typeof db.pool.query !== 'function') return [];
+  const entrada = Array.from(new Set((Array.isArray(chaves) ? chaves : [chaves]).filter(Boolean)));
+  const lids = entrada.map((c) => normalizarChaveLid(c)).filter(Boolean);
+  const tels = entrada
+    .map((c) => normalizarTelefoneBrDigits(c))
+    .filter(Boolean);
+  if (!lids.length && !tels.length) return [];
+
+  try {
+    await garantirTabelaMapaLid();
+    const r = await db.pool.query(
+      `SELECT lid, telefone FROM lid_telefone_map
+       WHERE ($1::text[] <> '{}' AND lid = ANY($1::text[]))
+          OR ($2::text[] <> '{}' AND telefone = ANY($2::text[]))
+       LIMIT 10;`,
+      [lids, tels]
+    );
+    const extras = [];
+    for (const row of r?.rows || []) {
+      if (row?.lid) extras.push(String(row.lid));
+      if (row?.telefone) extras.push(String(row.telefone));
+    }
+    return extras;
+  } catch {
+    return [];
+  }
+}
+
+function filtrarHistoricoPedidoAtual(historico = [], ultimoPedidoImpressoEm = 0) {
+  if (!Array.isArray(historico) || historico.length === 0) return [];
+  const agora = Date.now();
+  const DOZE_HORAS_MS = 12 * 60 * 60 * 1000;
+  const JANELA_EDICAO_POS_IMPRESSAO_MS = 30 * 60 * 1000; // 30 min p/ correções rápidas
+
+  // 1. Descarta mensagens antigas (> 12h) para nunca puxar pedido do dia anterior
+  let recentes = historico.filter((t) => {
+    const ts = Number(t?.timestamp || 0);
+    return !ts || (agora - ts <= DOZE_HORAS_MS);
+  });
+
+  // 2. Se já houve pedido impresso há mais de 30 minutos e o cliente voltou a conversar, isola apenas a conversa nova
+  const tsImp = Number(ultimoPedidoImpressoEm || 0);
+  if (tsImp > 0 && (agora - tsImp > JANELA_EDICAO_POS_IMPRESSAO_MS)) {
+    const posImpressao = recentes.filter((t) => Number(t?.timestamp || 0) > tsImp);
+    if (posImpressao.length > 0) {
+      recentes = posImpressao;
+    } else {
+      return [];
+    }
+  }
+
+  return recentes;
+}
+
 async function buscarHistoricoParaEscutadora(chaveAlvo, chaveLidFallback = null) {
   const chavesBusca = [chaveAlvo, chaveLidFallback].filter((v, i, arr) => Boolean(v && arr.indexOf(v) === i));
   let historico = [];
+  let ultimoPedidoImpressoEm = 0;
 
   for (const chave of chavesBusca) {
+    const sess = await redisService.obterSessao(chave);
+    if (Number(sess?.ultimoPedidoImpressoEm || 0) > ultimoPedidoImpressoEm) {
+      ultimoPedidoImpressoEm = Number(sess.ultimoPedidoImpressoEm);
+    }
     if (typeof redisService.obterHistoricoSilencioso === 'function') {
       const h = await redisService.obterHistoricoSilencioso(chave);
       if (Array.isArray(h) && h.length > 0) historico.push(...h);
@@ -794,7 +963,7 @@ async function buscarHistoricoParaEscutadora(chaveAlvo, chaveLidFallback = null)
       }
     } catch (_) {}
   }
-  return Array.isArray(historico) ? historico : [];
+  return filtrarHistoricoPedidoAtual(Array.isArray(historico) ? historico : [], ultimoPedidoImpressoEm);
 }
 
 async function ehFigurinhaPedidoConfirmadoWebhook(normalizado) {
@@ -900,11 +1069,28 @@ async function executarComandoResumo(texto, destinoEnvio, normalizado, chaveCano
     return true;
   }
 
+  const chavesContato = [chaveAlvo, telResolvido, telAlvo, normalizado?.sessionKey].filter(Boolean);
+  let enderecoResumo = extraido.enderecoEntrega || 'A confirmar';
+  let enderecoPendenteConfirmacao = false;
+
+  if (enderecoResumo && enderecoResumo !== 'A confirmar') {
+    if (ehEnderecoDomiciliarReal(enderecoResumo)) {
+      await salvarEnderecoContatoPersistente(chavesContato, enderecoResumo, extraido.clienteNome || nomeCliente);
+    }
+  } else {
+    const endSalvo = await obterEnderecoContatoPersistente(chavesContato);
+    if (endSalvo) {
+      enderecoResumo = endSalvo;
+      enderecoPendenteConfirmacao = true;
+    }
+  }
+
   const dadosPrevia = {
     pedidoId: `RES-${Math.floor(1000 + Math.random() * 9000)}`,
     clienteNome: extraido.clienteNome || nomeCliente,
     clienteTelefone: telResolvido || telAlvo,
-    enderecoEntrega: extraido.enderecoEntrega || 'A confirmar',
+    enderecoEntrega: enderecoResumo,
+    enderecoPendenteConfirmacao,
     formaPagamento: extraido.formaPagamento || 'A confirmar',
     observacoesGerais: extraido.observacoesGerais || '',
     itens: extraido.itens,
@@ -967,6 +1153,7 @@ async function executarImpressaoEscutadora({
   );
 
   let pedidoExtraido = pedidoExtraidoPronto;
+  let usouPreviaSemAlteracoes = false;
 
   if (!pedidoExtraido && payloadExplicito) {
     // Opção C: prioridade absoluta ao texto explícito digitado/corrigido pela Jussara
@@ -975,7 +1162,7 @@ async function executarImpressaoEscutadora({
       textoExplicito: payloadExplicito,
       clienteNome: nomeBase,
       clienteTelefone: telefoneContatoResolvido || telAlvo,
-      enderecoEntrega: previa?.enderecoEntrega && previa.enderecoEntrega !== 'A confirmar' ? previa.enderecoEntrega : '',
+      enderecoEntrega: previa?.enderecoEntrega && previa.enderecoEntrega !== 'A confirmar' ? limparDecoracaoEnderecoMemoria(previa.enderecoEntrega) : '',
       formaPagamento: previa?.formaPagamento && previa.formaPagamento !== 'A confirmar' ? previa.formaPagamento : '',
     });
   } else if (!pedidoExtraido) {
@@ -989,6 +1176,7 @@ async function executarImpressaoEscutadora({
       });
       if (novosTurnos.length === 0) {
         pedidoExtraido = previa;
+        usouPreviaSemAlteracoes = true;
       } else {
         pedidoExtraido = await extrairPedidoEstruturadoEscutadora(historico, {
           previaAnterior: previa,
@@ -1001,6 +1189,29 @@ async function executarImpressaoEscutadora({
         clienteNome: nomeBase,
         clienteTelefone: telefoneContatoResolvido || telAlvo,
       });
+    }
+  } else if (pedidoExtraidoPronto && prefixoPedidoId === 'CLI') {
+    usouPreviaSemAlteracoes = true;
+  }
+
+  const chavesContato = [chaveAlvo, telefoneContatoResolvido, telAlvo, normalizado?.sessionKey].filter(Boolean);
+  let enderecoExtraido = limparDecoracaoEnderecoMemoria(pedidoExtraido?.enderecoEntrega || '');
+  let enderecoPendenteConfirmacao = Boolean(pedidoExtraido?.enderecoPendenteConfirmacao);
+
+  // Se o cliente confirmou naturalmente o #resumo, o endereço sugerido passa a estar confirmado!
+  if (prefixoPedidoId === 'CLI' && enderecoExtraido && enderecoExtraido !== 'A confirmar') {
+    enderecoPendenteConfirmacao = false;
+  }
+
+  if (enderecoExtraido && enderecoExtraido !== 'A confirmar') {
+    if (!enderecoPendenteConfirmacao && ehEnderecoDomiciliarReal(enderecoExtraido)) {
+      await salvarEnderecoContatoPersistente(chavesContato, enderecoExtraido, pedidoExtraido?.clienteNome || nomeBase);
+    }
+  } else {
+    const endSalvo = await obterEnderecoContatoPersistente(chavesContato);
+    if (endSalvo) {
+      enderecoExtraido = endSalvo;
+      enderecoPendenteConfirmacao = true;
     }
   }
 
@@ -1016,13 +1227,15 @@ async function executarImpressaoEscutadora({
       ];
 
   const pedidoId = `${prefixoPedidoId}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const enderecoEtiqueta = enderecoExtraido && enderecoExtraido !== 'A confirmar'
+    ? (enderecoPendenteConfirmacao ? `[CONFIRMAR END.] ${enderecoExtraido}` : enderecoExtraido)
+    : 'Entrega / Balcao (Verificar conversa)';
+
   const pedidoParaImpressao = {
     pedidoId,
     clienteNome: pedidoExtraido?.clienteNome || nomeBase,
     clienteTelefone: telefoneContatoResolvido || telAlvo,
-    enderecoEntrega: pedidoExtraido?.enderecoEntrega && pedidoExtraido.enderecoEntrega !== 'A confirmar'
-      ? pedidoExtraido.enderecoEntrega
-      : 'Entrega / Balcao (Verificar conversa)',
+    enderecoEntrega: enderecoEtiqueta,
     formaPagamento: pedidoExtraido?.formaPagamento && pedidoExtraido.formaPagamento !== 'A confirmar'
       ? pedidoExtraido.formaPagamento
       : 'Confirmado no Balcao',
@@ -1034,7 +1247,32 @@ async function executarImpressaoEscutadora({
 
   if (typeof redisService.limparPreviaResumoPendente === 'function') {
     await redisService.limparPreviaResumoPendente(chaveAlvo);
+    if (normalizado?.sessionKey && normalizado.sessionKey !== chaveAlvo) {
+      await redisService.limparPreviaResumoPendente(normalizado.sessionKey);
+    }
   }
+  if (typeof redisService.marcarPedidoImpressoNaSessao === 'function') {
+    await redisService.marcarPedidoImpressoNaSessao(chavesContato, pedidoId, Date.now()).catch(() => {});
+  }
+
+  // Persiste o pedido real na tabela `pedidos` para o fechamento das 19h30 e histórico gerencial
+  if (!/^TESTE-/i.test(pedidoId) && supabaseService && typeof supabaseService.registrarPedido === 'function') {
+    const isPesavel = typeof impressaoTermicaService.isItemPesavelKg === 'function'
+      ? (it) => impressaoTermicaService.isItemPesavelKg(it)
+      : () => true;
+    const itensAcougue = itensFinais.filter((it) => isPesavel(it));
+    const itensMercearia = itensFinais.filter((it) => !isPesavel(it));
+    const valorInformado = itensFinais.reduce((acc, it) => acc + (Number(it.precoInformado) || 0), 0);
+    supabaseService.registrarPedido({
+      clienteTelefone: telefoneContatoResolvido || telAlvo,
+      itensAcougue,
+      itensMercearia,
+      formaPagamento: pedidoParaImpressao.formaPagamento,
+      valorEstimado: valorInformado > 0 ? valorInformado : null,
+      respostaIA: `[COMANDA #${pedidoId}] ${enderecoEtiqueta}`,
+    }).catch(() => {});
+  }
+
   if (typeof redisService.salvarPedidoAguardandoPesagem === 'function') {
     await redisService.salvarPedidoAguardandoPesagem(pedidoId, {
       codigoPedido: pedidoId,
@@ -1053,6 +1291,22 @@ async function executarImpressaoEscutadora({
       destinoEnvio,
       `🖨️ *Comanda #${pedidoId} enviada para a impressora do Caixa 1!* (${itensFinais.length} ${itensFinais.length === 1 ? 'item' : 'itens'})`
     );
+  } else if (
+    normalizado?.fromMe &&
+    !payloadExplicito &&
+    !pedidoExtraidoPronto?.editadoPorJussara &&
+    !usouPreviaSemAlteracoes
+  ) {
+    // Auto-Resumo: quando Jussara imprime direto (ex: figurinha "Pedido Confirmado") sem ter pedido #resumo antes
+    const msgAutoResumo = formatarResumoPedidoWhatsApp(
+      {
+        ...pedidoParaImpressao,
+        enderecoEntrega: enderecoExtraido && enderecoExtraido !== 'A confirmar' ? enderecoExtraido : 'A confirmar',
+        enderecoPendenteConfirmacao,
+      },
+      { impressoDireto: true, codigoExibicao: pedidoId }
+    );
+    await enviarERegistrarBot(chaveAlvo, destinoEnvio, msgAutoResumo);
   }
 
   console.log(`[app] ✅ Comanda ${pedidoId} enfileirada (${itensFinais.length} itens) para ${chaveAlvo}.`);
@@ -1125,6 +1379,10 @@ async function executarTurnoConsolidado(chaveCanonica) {
     if (lidParaResolver) {
       const telMapeadoAgora = await buscarTelefoneLidPersistente(lidParaResolver).catch(() => null);
       if (telMapeadoAgora) chavesGreetingSet.add(telMapeadoAgora);
+    }
+    const aliasesDb = await buscarAliasesBidirecionaisLid(Array.from(chavesGreetingSet));
+    for (const al of aliasesDb) {
+      if (al) chavesGreetingSet.add(al);
     }
     const chavesGreeting = Array.from(chavesGreetingSet);
 
@@ -1321,8 +1579,12 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
     return true;
   }
 
-  if (lower === '#fechamento') {
-    await executarFechamentoExpediente();
+  if (lower === '#fechamento' || lower === '#relatorio' || lower === '#relatório') {
+    await executarFechamentoExpediente({
+      destinoWhatsapp: destinoEnvio,
+      enviarWhatsapp: true,
+      enfileirarFita: false,
+    });
     return true;
   }
 
