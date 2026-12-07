@@ -17,6 +17,7 @@ const TTL_DISPAROS_DIA_SEG = 48 * 60 * 60; // 48 horas
 const TTL_ABORTAR_CAMPANHA_SEG = 60 * 60; // 1 hora
 const TTL_CAMPANHA_CLIENTE_SEG = 24 * 60 * 60; // 24 horas
 const TTL_RESUMO_PENDENTE_SEG = 2 * 60 * 60; // 2 horas
+const TTL_ENDERECO_CLIENTE_SEG = 90 * 24 * 60 * 60; // 90 dias
 const HISTORICO_MAX_TURNOS = 40;
 
 let redisClient = null;
@@ -172,6 +173,8 @@ function criarSessaoVazia() {
     troco_para: null,
     etapa: 'INICIO',
     boasVindasEnviada: false,
+    ultimoPedidoImpressoEm: 0,
+    ultimoPedidoId: '',
     historico: [],
     atualizadoEm: new Date().toISOString(),
   };
@@ -334,6 +337,46 @@ async function obterPreviaResumoPendente(chave) {
 async function limparPreviaResumoPendente(chave) {
   if (!chave) return;
   await removerChaveJson(`resumo_pendente:${chave}`, 'resumo_pendente');
+}
+
+async function marcarPedidoImpressoNaSessao(chavesOuUnica, pedidoId = '', timestamp = Date.now()) {
+  const lista = Array.from(
+    new Set((Array.isArray(chavesOuUnica) ? chavesOuUnica : [chavesOuUnica]).filter(Boolean).map((c) => String(c).trim()))
+  );
+  for (const chave of lista) {
+    const sessao = await obterSessao(chave);
+    sessao.ultimoPedidoImpressoEm = Number(timestamp) || Date.now();
+    if (pedidoId) sessao.ultimoPedidoId = String(pedidoId);
+    await salvarSessao(chave, sessao);
+  }
+}
+
+async function salvarEnderecoCliente(chavesOuUnica, endereco) {
+  const endLimpo = String(endereco || '').trim();
+  if (!endLimpo || endLimpo.length < 6) return false;
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  if (!ids.length) return false;
+
+  const payload = {
+    endereco: endLimpo,
+    atualizadoEm: new Date().toISOString(),
+  };
+  for (const id of ids) {
+    await salvarJsonComTtl(`endereco_cliente:${id}`, payload, TTL_ENDERECO_CLIENTE_SEG, 'endereco_cliente');
+  }
+  return true;
+}
+
+async function obterEnderecoCliente(chavesOuUnica) {
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  for (const id of ids) {
+    const salvo = await obterJsonComTtl(`endereco_cliente:${id}`, 'endereco_cliente');
+    const end = typeof salvo === 'string' ? salvo : salvo?.endereco;
+    if (end && String(end).trim().length >= 6) {
+      return String(end).trim();
+    }
+  }
+  return null;
 }
 
 function expandirChavesGreeting(chavesOuUnica) {
@@ -1090,6 +1133,9 @@ module.exports = {
   salvarPreviaResumoPendente,
   obterPreviaResumoPendente,
   limparPreviaResumoPendente,
+  marcarPedidoImpressoNaSessao,
+  salvarEnderecoCliente,
+  obterEnderecoCliente,
   registrarGreeting,
   verificarGreeting,
   reservarGreetingAtomico,
