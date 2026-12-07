@@ -1591,6 +1591,13 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
   return false;
 }
 
+function resolverAtalhoEmojiComando(texto = '') {
+  const limpo = String(texto || '').replace(/\uFE0F/g, '').trim();
+  if (limpo === '📋') return '#resumo';
+  if (limpo === '🖨') return '#imprimir';
+  return null;
+}
+
 app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => {
   res.status(200).json({ ok: true });
 
@@ -1629,17 +1636,23 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       return;
     }
 
-    // 1. Comandos '#' executados ANTES da trava global (SOMENTE equipe autorizada / Diogo / fromMe)
-    if (textoRecebido.startsWith('#')) {
+    // 1. Comandos '#' e atalhos por emoji (📋 = #resumo, 🖨️ = #imprimir) executados ANTES da trava global
+    const comandoResolvido = textoRecebido.startsWith('#')
+      ? textoRecebido
+      : resolverAtalhoEmojiComando(textoRecebido);
+
+    if (comandoResolvido) {
       const autorizado = isUsuarioAutorizadoComando(normalizado, chaveCanonica, telefoneReal);
       if (!autorizado) {
-        console.log(`[app] 🛡️ Comando '#' bloqueado para remetente não autorizado (${chaveCanonica} / ${telefoneReal}).`);
-        return;
+        if (textoRecebido.startsWith('#')) {
+          console.log(`[app] 🛡️ Comando '#' bloqueado para remetente não autorizado (${chaveCanonica} / ${telefoneReal}).`);
+          return;
+        }
+      } else {
+        const okCmd = await tratarComandoOperacional(comandoResolvido, destinoEnvio, normalizado, chaveCanonica, telefoneReal);
+        await sincronizarPausaGlobal();
+        if (okCmd) return;
       }
-
-      const okCmd = await tratarComandoOperacional(textoRecebido, destinoEnvio, normalizado, chaveCanonica, telefoneReal);
-      await sincronizarPausaGlobal();
-      if (okCmd) return;
     }
 
     // 2. Sincroniza trava global com Redis antes do fluxo receptivo / escutadora
