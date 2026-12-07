@@ -117,16 +117,14 @@ function montarCumprimentoSimples(nomeCliente = '', opcoes = {}) {
   if (foraDeExpediente) {
     const aberturaTxt = proximaAbertura || verificarExpedienteLojaBRT().proximaAbertura;
     return (
-      `${saudacao} Bem-vindo ao *${NOME_LOJA}*! 🥩\n` +
-      `_Desde 1993 • Paixão por Carne_\n\n` +
-      `Nosso balcão está fechado no momento (reabrimos *${aberturaTxt}*), mas pode deixar seu pedido por texto, áudio ou foto da sua lista que nossa equipe atende assim que abrir! 👍`
+      `${saudacao} 🥩\n\n` +
+      `Nosso balcão já fechou (reabrimos *${aberturaTxt}*), mas pode deixar sua lista por texto, áudio ou foto que atendemos assim que abrir! 👍`
     );
   }
 
   return (
-    `${saudacao} Bem-vindo ao *${NOME_LOJA}*! 🥩\n` +
-    `_Desde 1993 • Paixão por Carne_\n\n` +
-    `Pode mandar por texto, áudio ou foto da sua lista os itens e cortes que você precisa! Nossa equipe aqui no balcão já está acompanhando por aqui para te atender. 👍`
+    `${saudacao} Que bom te ver por aqui. 😊🥩\n\n` +
+    `Pode mandar sua lista por texto, áudio ou foto que nossa equipe já está no balcão para te atender! 👍`
   );
 }
 
