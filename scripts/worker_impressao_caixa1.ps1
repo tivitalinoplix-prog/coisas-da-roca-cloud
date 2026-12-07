@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Worker Invisível de Impressão Térmica Nativo em PowerShell para Caixa 1 (Coisas da Roça)
     100% Nativo (Zero dependência de Node.js).
@@ -43,11 +43,16 @@ function Escrever-Log {
 $script:WorkerMutex = $null
 try {
     $createdNew = $false
-    $script:WorkerMutex = New-Object System.Threading.Mutex($true, "Local\CoisasDaRocaWorkerCaixa1", [ref]$createdNew)
+    # Global\ = trava unica na maquina inteira (servico SYSTEM no boot + sessao do usuario nunca imprimem em dobro)
+    $script:WorkerMutex = New-Object System.Threading.Mutex($true, "Global\CoisasDaRocaWorkerCaixa1", [ref]$createdNew)
     if (-not $createdNew) {
         Escrever-Log "Outra instancia do Worker Caixa 1 ja esta ativa nesta maquina. Encerrando copia duplicada." "AVISO"
         exit 0
     }
+} catch [System.UnauthorizedAccessException] {
+    # Mutex criado pela instancia SYSTEM (boot) -> ja existe worker ativo
+    Escrever-Log "Worker ja ativo como servico de inicializacao (SYSTEM). Encerrando copia duplicada." "AVISO"
+    exit 0
 } catch {}
 
 function Detectar-ImpressoraTermica {
