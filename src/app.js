@@ -1655,6 +1655,30 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       }
     }
 
+    // 1.5 Captura automática das páginas seguintes de álbum #encarte (fotos 2..N enviadas sem legenda)
+    if (
+      !textoRecebido.startsWith('#') &&
+      (normalizado?.isImage || normalizado?.isVideo) &&
+      operacoesHibridasDiogoService &&
+      typeof operacoesHibridasDiogoService.capturarMidiaAlbumEncarteSeAtivo === 'function'
+    ) {
+      const capAlbum = await operacoesHibridasDiogoService.capturarMidiaAlbumEncarteSeAtivo({
+        remetenteTelefone: telefoneReal || chaveCanonica,
+        destinoEnvio,
+        sessionKey: normalizado?.sessionKey || '',
+        isImage: Boolean(normalizado?.isImage),
+        base64Image: normalizado?.base64Image || null,
+        isVideo: Boolean(normalizado?.isVideo),
+        videoUrl: normalizado?.videoUrl || null,
+        base64Video: normalizado?.base64Video || null,
+        videoObj: normalizado?.videoObj || null,
+        videoMimeType: normalizado?.videoMimeType || null,
+        messageId: normalizado?.messageId || null,
+        fromMe: Boolean(normalizado?.fromMe),
+      }).catch(() => ({ capturado: false }));
+      if (capAlbum?.capturado) return;
+    }
+
     // 2. Sincroniza trava global com Redis antes do fluxo receptivo / escutadora
     const pausadoGlobal = await sincronizarPausaGlobal();
     const isTestador = isNumeroTestador(chaveCanonica) || isNumeroTestador(telefoneReal);
