@@ -13,6 +13,8 @@ const TTL_PEDIDO_ATIVO_SEG = 12 * 60 * 60; // 12 horas
 const TTL_LOCK_SEG = 30; // 30 segundos
 const TTL_GREETING_SEG = 26 * 60 * 60; // 26 horas (cobre dia civil BRT com margem)
 const TTL_OFERTA_RELAMPAGO_SEG = 12 * 60 * 60; // 12 horas
+const TTL_CAMPANHA_PROGRAMADA_SEG = 7 * 24 * 60 * 60; // 7 dias
+const TTL_ENCARTE_MONTAGEM_SEG = 10 * 60; // 10 minutos para enviar várias fotos do encarte
 const TTL_DISPAROS_DIA_SEG = 48 * 60 * 60; // 48 horas
 const TTL_ABORTAR_CAMPANHA_SEG = 60 * 60; // 1 hora
 const TTL_CAMPANHA_CLIENTE_SEG = 24 * 60 * 60; // 24 horas
@@ -540,6 +542,60 @@ async function salvarOfertaRelampago(ofertaObj) {
 
 async function obterOfertaRelampago() {
   return obterJsonComTtl('config:oferta_relampago', 'oferta_relampago');
+}
+
+async function salvarCampanhaProgramada(campanhaObj) {
+  if (!campanhaObj || typeof campanhaObj !== 'object') return false;
+  return salvarJsonComTtl(
+    'config:campanha_programada',
+    campanhaObj,
+    TTL_CAMPANHA_PROGRAMADA_SEG,
+    'campanha_programada'
+  );
+}
+
+async function obterCampanhaProgramada() {
+  return obterJsonComTtl('config:campanha_programada', 'campanha_programada');
+}
+
+async function limparCampanhaProgramada() {
+  memConfigs.delete('campanha_programada');
+  if (isRedisConectado()) {
+    try {
+      await redisClient.del('config:campanha_programada');
+    } catch (_) {}
+  }
+  return true;
+}
+
+async function definirModoMontagemEncarte(autorKey, ativo = true, ttlSeg = TTL_ENCARTE_MONTAGEM_SEG) {
+  const chave = `encarte_montagem:${String(autorKey || 'default').trim()}`;
+  const redisKey = `config:${chave}`;
+  if (!ativo) {
+    memConfigs.delete(chave);
+    if (isRedisConectado()) {
+      try {
+        await redisClient.del(redisKey);
+      } catch (_) {}
+    }
+    return false;
+  }
+  return salvarJsonComTtl(redisKey, { ativo: true, atualizadoEm: Date.now() }, ttlSeg, chave);
+}
+
+async function isModoMontagemEncarteAtivo(autorKey) {
+  const chave = `encarte_montagem:${String(autorKey || 'default').trim()}`;
+  const redisKey = `config:${chave}`;
+  const reg = await obterJsonComTtl(redisKey, chave);
+  return Boolean(reg && reg.ativo);
+}
+
+async function adquirirLockCampanhaProgramada(ttlSeg = 3600) {
+  return adquirirLock('__campanha_programada__', ttlSeg);
+}
+
+async function liberarLockCampanhaProgramada() {
+  return liberarLock('__campanha_programada__');
 }
 
 async function incrementarDisparosDiaRedis(qtd = 1) {
@@ -1143,6 +1199,13 @@ module.exports = {
   obterDataHojeBRT,
   salvarOfertaRelampago,
   obterOfertaRelampago,
+  salvarCampanhaProgramada,
+  obterCampanhaProgramada,
+  limparCampanhaProgramada,
+  definirModoMontagemEncarte,
+  isModoMontagemEncarteAtivo,
+  adquirirLockCampanhaProgramada,
+  liberarLockCampanhaProgramada,
   incrementarDisparosDiaRedis,
   obterDisparosDiaRedis,
   definirAbortarCampanha,

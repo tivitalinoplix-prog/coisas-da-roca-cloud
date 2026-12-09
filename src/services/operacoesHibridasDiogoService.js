@@ -39,6 +39,125 @@ try {
 
 // Fallback em RAM caso Redis esteja temporariamente indisponível
 let ofertaRelampagoMemFallback = null;
+const TEXTO_PADRAO_ENCARTE =
+  '{Olá|Oi}, {nome}! 😊 Chegou o encarte com as ofertas especiais do *Coisas da Roça*! Confira as páginas e já mande seu pedido por aqui para separarmos. 🥩🛒';
+
+function obterListaImagensOferta(oferta = {}) {
+  const arr = Array.isArray(oferta?.imagensBase64) ? oferta.imagensBase64.filter(Boolean) : [];
+  if (arr.length > 0) return arr.slice(0, 10);
+  if (oferta?.imagemBase64) return [oferta.imagemBase64];
+  return [];
+}
+
+function parsearHorarioProgramadoBRT(textoArg = '') {
+  const lower = String(textoArg || '').toLowerCase();
+  const ehAmanha = /\b(amanh[aã]|amanha)\b/i.test(lower);
+  const mHora = lower.match(/\b(\d{1,2})[:h](\d{2})?\b/);
+  if (!mHora) {
+    if (ehAmanha) {
+      const agoraBrt = Date.now() - 3 * 60 * 60 * 1000;
+      const prox = disparoHumanizadoService.calcularProximaJanelaComercialBRT(agoraBrt + 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000);
+      return { inicioMs: prox.timestampMs, label: prox.label, explicito: true };
+    }
+    if (disparoHumanizadoService.isJanelaComercialPermitida()) {
+      return { inicioMs: Date.now(), label: 'Agora (janela comercial aberta)', explicito: false };
+    }
+    const prox = disparoHumanizadoService.calcularProximaJanelaComercialBRT(Date.now());
+    return { inicioMs: prox.timestampMs, label: prox.label, explicito: false };
+  }
+
+  const hh = Math.min(23, Math.max(0, parseInt(mHora[1], 10)));
+  const mm = Math.min(59, Math.max(0, parseInt(mHora[2] || '0', 10)));
+  const agoraMs = Date.now();
+  const brtAgora = new Date(agoraMs - 3 * 60 * 60 * 1000);
+  const alvoBrt = new Date(Date.UTC(
+    brtAgora.getUTCFullYear(),
+    brtAgora.getUTCMonth(),
+    brtAgora.getUTCDate() + (ehAmanha ? 1 : 0),
+    hh,
+    mm,
+    0
+  ));
+  let utcMs = alvoBrt.getTime() + 3 * 60 * 60 * 1000;
+  if (!ehAmanha && utcMs < agoraMs - 60 * 1000) {
+    utcMs += 24 * 60 * 60 * 1000;
+  }
+  const dd = String(alvoBrt.getUTCDate()).padStart(2, '0');
+  const mo = String(alvoBrt.getUTCMonth() + 1).padStart(2, '0');
+  const label = `${ehAmanha || utcMs > agoraMs + 12 * 3600 * 1000 ? `${dd}/${mo}` : 'Hoje'} às ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  return { inicioMs: utcMs, label, explicito: true };
+}
+
+async function capturarMidiaAlbumEncarteSeAtivo({
+  remetenteTelefone = '',
+  destinoEnvio = '',
+  sessionKey = '',
+  isImage = false,
+  base64Image = null,
+  isVideo = false,
+  videoUrl = null,
+  base64Video = null,
+  videoObj = null,
+  videoMimeType = null,
+  messageId = null,
+  fromMe = false,
+} = {}) {
+  const temImg = Boolean(isImage && base64Image);
+  const temVid = Boolean(isVideo && (videoUrl || base64Video || videoObj));
+  if (!temImg && !temVid) return { capturado: false };
+
+  const { autorizado, telefoneResolvido } = await resolverAutorizacaoComando({
+    remetenteTelefone,
+    destinoEnvio,
+    sessionKey,
+    fromMe,
+  });
+  if (!autorizado) return { capturado: false };
+
+  const autorKey = fromMe ? 'LOJA_LOCAL' : (telefoneResolvido || normalizarChaveLid(remetenteTelefone) || remetenteTelefone || sessionKey);
+  const ativo = typeof redisService?.isModoMontagemEncarteAtivo === 'function'
+    ? await redisService.isModoMontagemEncarteAtivo(autorKey).catch(() => false)
+    : false;
+  if (!ativo) return { capturado: false };
+
+  const rascunhoAtual = (await obterRascunhoOferta()) || {
+    texto: TEXTO_PADRAO_ENCARTE,
+    imagensBase64: [],
+    tipoCoorte: 'OFERTA_RELAMPAGO_CHEFE',
+    tituloCampanha: 'Encarte Oficial da Loja',
+    limitePadrao: 250,
+    criadoPor: autorKey,
+    criadoEm: new Date().toISOString(),
+  };
+
+  if (temImg) {
+    const lista = obterListaImagensOferta(rascunhoAtual);
+    const assinaturaNova = String(base64Image).slice(0, 120);
+    const jaExiste = lista.some((img) => String(img).slice(0, 120) === assinaturaNova);
+    if (!jaExiste && lista.length < 10) {
+      lista.push(base64Image);
+    }
+    rascunhoAtual.imagensBase64 = lista;
+    rascunhoAtual.imagemBase64 = lista[0] || null;
+  } else if (temVid) {
+    rascunhoAtual.videoUrl = videoUrl || null;
+    rascunhoAtual.base64Video = base64Video || null;
+    rascunhoAtual.videoObj = videoObj || null;
+    rascunhoAtual.videoMimeType = videoMimeType || 'video/mp4';
+  }
+
+  await salvarRascunhoOferta(rascunhoAtual);
+  if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+    await redisService.definirModoMontagemEncarte(autorKey, true).catch(() => {});
+  }
+  if (messageId && typeof whatsappAdapter?.enviarReacaoUniversal === 'function') {
+    await whatsappAdapter.enviarReacaoUniversal(destinoEnvio || telefoneResolvido, messageId, '📸').catch(() => {});
+  }
+  return {
+    capturado: true,
+    totalPaginas: obterListaImagensOferta(rascunhoAtual).length,
+  };
+}
 
 // Mapa fixo de LIDs verificados da gerência e loja (imune a reinício de Redis ou Cenário 2 W-API)
 const LIDS_AUTORIZADOS_MAP = {
@@ -509,13 +628,15 @@ async function processarComandoDiogo({
       `• *#preco [corte] [valor]* — Atualiza preço do dia\n` +
       `• *#ativar* / *#pausar* — Liga ou pausa cumprimento + escutadora\n` +
       `• *#campanha_auto on/off* — Liga ou desliga crons automáticos\n\n` +
-      `📢 *Máquina de Vendas Ativas*\n` +
+      `📢 *Máquina de Vendas Ativas & Encartes*\n` +
+      `• *#encarte [texto opcional]* + várias fotos — Monta álbum do encarte\n` +
+      `• *#programar_disparo [qtd|HH:MM]* — Agenda para a lista da loja (anti-ban 250/dia)\n` +
       `• *#planejar* — Sugere a campanha ideal de hoje e salva rascunho\n` +
       `• *#campanha [churrasco|reativacao|agua] [qtd]* — Prepara campanha pronta\n` +
       `• *#oferta [texto]* (+ foto/vídeo) — Cria oferta relâmpago personalizada\n` +
       `• *#testar_disparo* — Envia prévia no seu celular\n` +
-      `• *#confirmar_disparo [qtd] [forcar]* — Inicia envio anti-ban\n` +
-      `• *#parar_disparo* — Aborta disparo em andamento\n` +
+      `• *#confirmar_disparo [qtd] [forcar]* — Inicia envio imediato anti-ban\n` +
+      `• *#parar_disparo* — Aborta disparo ou programação em andamento\n` +
       `• *#status [legenda]* (+ foto/vídeo) — Publica no Status 24h da loja\n\n` +
       `🖨️ *Balcão & Etiquetas (Jussara)*\n` +
       `• *#resumo* — Monta o Resumo do Pedido (puxando endereço salvo p/ confirmar)\n` +
@@ -566,8 +687,100 @@ async function processarComandoDiogo({
   }
 
   // --------------------------------------------------------------------------
-  // 1. #OFERTA (com ou sem foto/vídeo)
+  // 1. #ENCARTE (múltiplas fotos de encarte) e #OFERTA
   // --------------------------------------------------------------------------
+  if (lower === '#encarte' || lower.startsWith('#encarte ')) {
+    if (!isAutorizado) {
+      await whatsappAdapter.enviarTextoUniversal(
+        destinoEnvio,
+        '⛔ *Comando restrito:* Apenas o celular do Diogo ou da gestão pode montar encartes.'
+      );
+      return true;
+    }
+
+    const argEncarte = t.replace(/^#encarte\s*/i, '').trim();
+    const argLower = argEncarte.toLowerCase();
+
+    if (argLower === 'limpar' || argLower === 'reset' || argLower === 'zerar') {
+      if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+        await redisService.definirModoMontagemEncarte(autor, false);
+      }
+      await salvarRascunhoOferta({
+        texto: TEXTO_PADRAO_ENCARTE,
+        imagensBase64: [],
+        imagemBase64: null,
+        tipoCoorte: 'OFERTA_RELAMPAGO_CHEFE',
+        tituloCampanha: 'Encarte Oficial da Loja',
+        limitePadrao: 250,
+        criadoPor: autor,
+        criadoEm: new Date().toISOString(),
+      });
+      await whatsappAdapter.enviarTextoUniversal(destinoEnvio, '🧹 *Encarte limpo!* Envie as novas fotos com *#encarte* para começar.');
+      return true;
+    }
+
+    if (argLower === 'pronto' || argLower === 'fechar') {
+      if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+        await redisService.definirModoMontagemEncarte(autor, false);
+      }
+      const ativoAtual = await obterRascunhoOferta();
+      const totalPags = obterListaImagensOferta(ativoAtual).length;
+      await whatsappAdapter.enviarTextoUniversal(
+        destinoEnvio,
+        `✅ *Encarte fechado com ${totalPags} ${totalPags === 1 ? 'foto' : 'fotos'}!*\n` +
+          `• *#testar_disparo* ➔ Testar no seu celular\n` +
+          `• *#programar_disparo* ➔ Programar envio anti-ban para a lista da loja`
+      );
+      return true;
+    }
+
+    const montagemAberta = typeof redisService?.isModoMontagemEncarteAtivo === 'function'
+      ? await redisService.isModoMontagemEncarteAtivo(autor).catch(() => false)
+      : false;
+    const existente = montagemAberta ? await obterRascunhoOferta() : null;
+    const imagensLista = existente ? obterListaImagensOferta(existente) : [];
+
+    if (isImage && base64Image && imagensLista.length < 10) {
+      const sig = String(base64Image).slice(0, 120);
+      if (!imagensLista.some((im) => String(im).slice(0, 120) === sig)) {
+        imagensLista.push(base64Image);
+      }
+    }
+
+    const rascunhoEncarte = {
+      texto: argEncarte || existente?.texto || TEXTO_PADRAO_ENCARTE,
+      imagensBase64: imagensLista,
+      imagemBase64: imagensLista[0] || null,
+      videoUrl: temVideoAnexado ? videoUrl : (existente?.videoUrl || null),
+      base64Video: temVideoAnexado ? base64Video : (existente?.base64Video || null),
+      videoObj: temVideoAnexado ? videoObj : (existente?.videoObj || null),
+      videoMimeType: temVideoAnexado ? (videoMimeType || 'video/mp4') : (existente?.videoMimeType || null),
+      tipoCoorte: 'OFERTA_RELAMPAGO_CHEFE',
+      tituloCampanha: 'Encarte Oficial da Loja',
+      limitePadrao: 250,
+      criadoPor: autor,
+      criadoEm: new Date().toISOString(),
+    };
+
+    await salvarRascunhoOferta(rascunhoEncarte);
+    if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+      await redisService.definirModoMontagemEncarte(autor, true);
+    }
+
+    const proxJanela = disparoHumanizadoService.calcularProximaJanelaComercialBRT(Date.now());
+    await whatsappAdapter.enviarTextoUniversal(
+      destinoEnvio,
+      `📸 *MODO ENCARTE ATIVO (${imagensLista.length} ${imagensLista.length === 1 ? 'foto salva' : 'fotos salvas'})!*\n\n` +
+        `👉 Pode enviar as demais fotos do encarte nos próximos 10 minutos (nem precisa escrever *#encarte* de novo).\n` +
+        `📝 *Texto:* "${rascunhoEncarte.texto}"\n\n` +
+        `*Quando terminar de mandar as fotos, escolha:*\n` +
+        `• *#testar_disparo* ➔ Receber todas as fotos no seu WhatsApp\n` +
+        `• *#programar_disparo* ➔ Programar envio anti-ban para a lista da loja (${disparoHumanizadoService.isJanelaComercialPermitida() ? 'janela aberta agora' : `próxima janela: ${proxJanela.label}`})\n` +
+        `• *#encarte limpar* ➔ Zerar e recomeçar`
+    );
+    return true;
+  }
+
   if (lower.startsWith('#oferta') || lower.startsWith('#disparo')) {
     if (!isAutorizado) {
       await whatsappAdapter.enviarTextoUniversal(
@@ -589,6 +802,7 @@ async function processarComandoDiogo({
     const rascunho = {
       texto: textoOferta || 'Oferta especial de hoje no Coisas da Roça! Aproveite!',
       imagemBase64: isImage && base64Image ? base64Image : null,
+      imagensBase64: isImage && base64Image ? [base64Image] : [],
       videoUrl: temVideoAnexado && videoUrl ? videoUrl : null,
       base64Video: temVideoAnexado && base64Video ? base64Video : null,
       videoObj: temVideoAnexado && videoObj ? videoObj : null,
@@ -752,16 +966,24 @@ async function processarComandoDiogo({
       return true;
     }
 
+    if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+      await redisService.definirModoMontagemEncarte(autor, false).catch(() => {});
+    }
+
     const ofertaAtiva = await obterRascunhoOferta();
     if (!ofertaAtiva || !ofertaAtiva.texto) {
       await whatsappAdapter.enviarTextoUniversal(
         destinoEnvio,
-        '⚠️ *Nenhuma oferta ou campanha registrada ainda!*\nEnvie *#oferta [mensagem]* ou *#campanha churrasco*.'
+        '⚠️ *Nenhuma oferta ou campanha registrada ainda!*\nEnvie *#encarte [mensagem]* (+ fotos), *#oferta [mensagem]* ou *#campanha churrasco*.'
       );
       return true;
     }
 
-    await whatsappAdapter.enviarTextoUniversal(destinoEnvio, '⏳ *Enviando teste da campanha para o seu celular...*');
+    const listaImgsTeste = obterListaImagensOferta(ofertaAtiva);
+    await whatsappAdapter.enviarTextoUniversal(
+      destinoEnvio,
+      `⏳ *Enviando teste da campanha para o seu celular (${listaImgsTeste.length > 0 ? `${listaImgsTeste.length} foto(s)` : 'texto/vídeo'})...*`
+    );
 
     try {
       const telefoneDestinoTeste =
@@ -780,8 +1002,12 @@ async function processarComandoDiogo({
         await whatsappAdapter.enviarVideoUniversal(telefoneDestinoTeste, videoTeste, textoFinalTeste, {
           videoObj: ofertaAtiva.videoObj || null,
         });
-      } else if (ofertaAtiva.imagemBase64 && typeof whatsappAdapter.enviarImagemUniversal === 'function') {
-        await whatsappAdapter.enviarImagemUniversal(telefoneDestinoTeste, ofertaAtiva.imagemBase64, textoFinalTeste);
+      } else if (listaImgsTeste.length > 0 && typeof whatsappAdapter.enviarImagemUniversal === 'function') {
+        await whatsappAdapter.enviarImagemUniversal(telefoneDestinoTeste, listaImgsTeste[0], textoFinalTeste);
+        for (let p = 1; p < listaImgsTeste.length; p++) {
+          await new Promise((r) => setTimeout(r, 900));
+          await whatsappAdapter.enviarImagemUniversal(telefoneDestinoTeste, listaImgsTeste[p], '');
+        }
       } else {
         await whatsappAdapter.enviarTextoUniversal(telefoneDestinoTeste, textoFinalTeste);
       }
@@ -789,11 +1015,106 @@ async function processarComandoDiogo({
       const qtdSug = ofertaAtiva.limitePadrao || 100;
       await whatsappAdapter.enviarTextoUniversal(
         destinoEnvio,
-        `✅ *Teste enviado com sucesso!*\nSe ficou bom, basta enviar:\n*#confirmar_disparo ${qtdSug}* (ou outra quantidade que desejar).`
+        `✅ *Teste enviado com sucesso!*\nSe ficou bom, escolha:\n• *#programar_disparo* ➔ Programar envio anti-ban para toda a lista da loja\n• *#confirmar_disparo ${qtdSug}* ➔ Disparar imediatamente`
       );
     } catch (err) {
       await whatsappAdapter.enviarTextoUniversal(destinoEnvio, `❌ *Erro ao enviar teste:* ${err.message}`);
     }
+    return true;
+  }
+
+  // --------------------------------------------------------------------------
+  // 4.5 #PROGRAMAR_DISPARO / #AGENDAR_DISPARO [qtd|todos] [HH:MM|amanha] [status]
+  // --------------------------------------------------------------------------
+  if (
+    lower === '#programar_disparo' || lower.startsWith('#programar_disparo ') ||
+    lower === '#agendar_disparo' || lower.startsWith('#agendar_disparo ') ||
+    lower === '#programar' || lower.startsWith('#programar ')
+  ) {
+    if (!isAutorizado) {
+      await whatsappAdapter.enviarTextoUniversal(destinoEnvio, '⛔ *Comando restrito ao Diogo.*');
+      return true;
+    }
+
+    if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+      await redisService.definirModoMontagemEncarte(autor, false).catch(() => {});
+    }
+
+    const argProg = t.replace(/^#(programar_disparo|agendar_disparo|programar)\s*/i, '').trim();
+    if (/^status$/i.test(argProg)) {
+      const progAtual = typeof redisService?.obterCampanhaProgramada === 'function'
+        ? await redisService.obterCampanhaProgramada()
+        : null;
+      if (!progAtual) {
+        await whatsappAdapter.enviarTextoUniversal(destinoEnvio, '📭 *Nenhuma campanha programada no momento.*');
+        return true;
+      }
+      const totalPags = obterListaImagensOferta(progAtual).length;
+      await whatsappAdapter.enviarTextoUniversal(
+        destinoEnvio,
+        `🗓️ *STATUS DA PROGRAMAÇÃO*\n` +
+          `• Status: *${progAtual.status}*\n` +
+          `• Encarte: *${totalPags}* foto(s) | Coorte: *${progAtual.tipoCoorte}*\n` +
+          `• Enviados acumulados: *${progAtual.enviadosAcumulados || 0}*${progAtual.metaTotal > 0 ? ` / ${progAtual.metaTotal}` : ' (toda a lista elegível)'}\n` +
+          `• Início / retomada: *${progAtual.inicioLabel || 'Próxima janela comercial'}*`
+      );
+      return true;
+    }
+
+    const ofertaAtiva = await obterRascunhoOferta();
+    if (!ofertaAtiva || !ofertaAtiva.texto) {
+      await whatsappAdapter.enviarTextoUniversal(
+        destinoEnvio,
+        '⚠️ *Nenhum encarte ou oferta carregado!*\nEnvie primeiro as fotos com *#encarte* ou *#oferta [texto]*.'
+      );
+      return true;
+    }
+
+    const imgsProg = obterListaImagensOferta(ofertaAtiva);
+    const semHorario = argProg.replace(/\b\d{1,2}[:h]\d{0,2}\b/gi, '');
+    const mQtd = semHorario.match(/\b(\d{2,4})\b/);
+    const metaTotal = mQtd ? Math.max(1, parseInt(mQtd[1], 10)) : 0; // 0 = toda a lista elegível em blocos diários anti-ban
+    const ag = parsearHorarioProgramadoBRT(argProg);
+
+    const payloadProgramado = {
+      id: `PROG-${Date.now()}`,
+      status: 'AGENDADA',
+      iniciarEmMs: ag.inicioMs,
+      inicioLabel: ag.label,
+      tipoCoorte: ofertaAtiva.tipoCoorte || 'OFERTA_RELAMPAGO_CHEFE',
+      texto: ofertaAtiva.texto,
+      imagemBase64: imgsProg[0] || ofertaAtiva.imagemBase64 || null,
+      imagensBase64: imgsProg,
+      videoUrl: ofertaAtiva.videoUrl || null,
+      base64Video: ofertaAtiva.base64Video || null,
+      videoObj: ofertaAtiva.videoObj || null,
+      metaTotal,
+      enviadosAcumulados: 0,
+      loteDiarioMax: 250,
+      destinoNotificacao: destinoEnvio,
+      criadoPor: autor,
+      criadoEm: new Date().toISOString(),
+    };
+
+    if (typeof redisService?.salvarCampanhaProgramada === 'function') {
+      await redisService.salvarCampanhaProgramada(payloadProgramado);
+    }
+    if (typeof redisService?.definirAbortarCampanha === 'function') {
+      await redisService.definirAbortarCampanha(false).catch(() => {});
+    }
+
+    await whatsappAdapter.enviarTextoUniversal(
+      destinoEnvio,
+      `🗓️ *DISPARO DO ENCARTE PROGRAMADO (MODO ANTI-BAN)!*\n\n` +
+        `📸 *Páginas:* ${imgsProg.length} ${imgsProg.length === 1 ? 'foto' : 'fotos'}\n` +
+        `👥 *Público:* ${metaTotal > 0 ? `Até ${metaTotal} clientes` : 'Toda a lista elegível da loja (sem opt-out)'}\n` +
+        `⏰ *Início previsto:* ${ag.label}\n` +
+        `🛡️ *Proteção Anti-Ban automática:*\n` +
+        `• Janela comercial: *08:30–11:30* e *14:00–17:30* (Seg–Sáb)\n` +
+        `• Teto seguro: *250 clientes/dia* (divide em dias/janelas sozinho)\n` +
+        `• Cadência: *45s a 90s* entre clientes + pausa 5–8 min a cada 25 envios\n` +
+        `• Acompanhe com *#programar_disparo status* | Cancele com *#parar_disparo*`
+    );
     return true;
   }
 
@@ -806,15 +1127,20 @@ async function processarComandoDiogo({
       return true;
     }
 
+    if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+      await redisService.definirModoMontagemEncarte(autor, false).catch(() => {});
+    }
+
     const ofertaAtiva = await obterRascunhoOferta();
     if (!ofertaAtiva || !ofertaAtiva.texto) {
       await whatsappAdapter.enviarTextoUniversal(
         destinoEnvio,
-        '⚠️ *Nenhuma oferta registrada para disparar!*\nEnvie primeiro *#oferta [mensagem]* ou *#campanha churrasco*.'
+        '⚠️ *Nenhuma oferta registrada para disparar!*\nEnvie primeiro *#encarte* (+ fotos), *#oferta [mensagem]* ou *#campanha churrasco*.'
       );
       return true;
     }
 
+    const listaImgsDisp = obterListaImagensOferta(ofertaAtiva);
     const matchQtd = t.match(/\d+/);
     const padraoQtd = Math.min(Math.max(Number(ofertaAtiva.limitePadrao || 50), 1), 400);
     const qtdAlvo = matchQtd ? Math.min(Math.max(parseInt(matchQtd[0], 10), 1), 400) : padraoQtd;
@@ -824,10 +1150,10 @@ async function processarComandoDiogo({
     await whatsappAdapter.enviarTextoUniversal(
       destinoEnvio,
       `🚀 *DISPARO AUTORIZADO PELO CHEFE!*\n\n` +
-        `🏷️ *Coorte:* ${coorteAlvo}\n` +
+        `🏷️ *Coorte:* ${coorteAlvo}${listaImgsDisp.length > 1 ? ` (${listaImgsDisp.length} fotos)` : ''}\n` +
         `🎯 *Meta de envio:* ${qtdAlvo} clientes da base\n` +
         `🕒 *Horário:* ${forcarHorario ? 'Forçado manualmente (teste)' : 'Janela comercial (08h30–11h30 / 14h00–17h30)'}\n` +
-        `⏱️ *Cadência:* Jitter inteligente de 35s a 75s entre envios\n` +
+        `⏱️ *Cadência:* Jitter inteligente de ${listaImgsDisp.length > 1 ? '45s a 90s' : '35s a 75s'} entre envios\n` +
         `🛑 *Pausa protetiva:* Lotes com pausa a cada 25 envios\n` +
         `🛡️ *Proteção:* Opt-out obrigatório "SAIR" | Para cancelar: *#parar_disparo*`
     );
@@ -839,7 +1165,8 @@ async function processarComandoDiogo({
           const resultado = await disparoHumanizadoService.executarCampanhaCoorte({
             tipoCoorte: coorteAlvo,
             templateSpintax: ofertaAtiva.texto,
-            imagemBase64OuUrl: ofertaAtiva.imagemBase64 || null,
+            imagemBase64OuUrl: listaImgsDisp[0] || ofertaAtiva.imagemBase64 || null,
+            imagensBase64OuUrl: listaImgsDisp,
             videoBase64OuUrl: ofertaAtiva.videoUrl || ofertaAtiva.base64Video || null,
             videoObj: ofertaAtiva.videoObj || null,
             limiteDisparos: qtdAlvo,
@@ -852,7 +1179,7 @@ async function processarComandoDiogo({
             const motivo = resultado?.motivo || 'MOTIVO_DESCONHECIDO';
             const msgBloqueio =
               motivo === 'FORA_DA_JANELA_COMERCIAL'
-                ? `⏸️ *Disparo não iniciado:* Fora da janela comercial (08:30–11:30 e 14:00–17:30, seg–sáb).\nPara teste manual na loja fora desse horário, envie:\n*#confirmar_disparo ${qtdAlvo} forcar*`
+                ? `⏸️ *Disparo não iniciado:* Fora da janela comercial (08:30–11:30 e 14:00–17:30, seg–sáb).\n• Envie *#programar_disparo* para agendar automaticamente na próxima janela\n• Ou para teste imediato: *#confirmar_disparo ${qtdAlvo} forcar*`
                 : `⚠️ *Disparo não executado:* ${motivo}`;
             await whatsappAdapter.enviarTextoUniversal(destinoEnvio, msgBloqueio);
             return;
@@ -907,6 +1234,16 @@ async function processarComandoDiogo({
 
     if (typeof redisService?.definirAbortarCampanha === 'function') {
       await redisService.definirAbortarCampanha(true);
+    }
+    if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+      await redisService.definirModoMontagemEncarte(autor, false).catch(() => {});
+    }
+    if (typeof redisService?.obterCampanhaProgramada === 'function' && typeof redisService?.salvarCampanhaProgramada === 'function') {
+      const prog = await redisService.obterCampanhaProgramada().catch(() => null);
+      if (prog && ['AGENDADA', 'PAUSADA_JANELA', 'EM_EXECUCAO'].includes(prog.status)) {
+        prog.status = 'CANCELADA';
+        await redisService.salvarCampanhaProgramada(prog).catch(() => {});
+      }
     }
     await whatsappAdapter.enviarTextoUniversal(
       destinoEnvio,
@@ -1057,4 +1394,5 @@ module.exports = {
   pareceBlocoResumoEditado,
   processarEdicaoDiretaJussara,
   processarComandoDiogo,
+  capturarMidiaAlbumEncarteSeAtivo,
 };
