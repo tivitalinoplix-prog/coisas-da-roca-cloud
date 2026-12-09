@@ -120,6 +120,95 @@ function resolverSpintax(texto) {
   return resolvido;
 }
 
+function normalizarTelefoneCampanha(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s || /@lid|@g\.us/i.test(s)) return null;
+  let dig = s.replace(/@.*$/, '').replace(/\D/g, '');
+  if ((dig.length === 10 || dig.length === 11) && !dig.startsWith('55')) {
+    dig = `55${dig}`;
+  }
+  if (dig.length < 12 || dig.length > 13) return null;
+  return dig;
+}
+
+/**
+ * Calcula o próximo horário válido de janela comercial BRT (Seg-Sáb, 08:30-11:30 e 14:00-17:30).
+ */
+function calcularProximaJanelaComercialBRT(aPartirDeMs = Date.now()) {
+  const inicio = Math.max(Date.now(), Number(aPartirDeMs) || Date.now());
+  // Avança minuto a minuto em passos de 5 min (até 4 dias) no fuso BRT (UTC-3)
+  for (let addMin = 0; addMin <= 4 * 24 * 60; addMin += 5) {
+    const candMs = inicio + addMin * 60 * 1000;
+    const d = new Date(candMs);
+    const brtMs = candMs - 3 * 60 * 60 * 1000;
+    const brt = new Date(brtMs);
+    const dia = brt.getUTCDay();
+    if (dia === 0) continue; // Domingo fechado
+    const minDia = brt.getUTCHours() * 60 + brt.getUTCMinutes();
+    const okManha = minDia >= 8 * 60 + 30 && minDia <= 11 * 60 + 25;
+    const okTarde = minDia >= 14 * 60 && minDia <= 17 * 60 + 25;
+    if (okManha || okTarde) {
+      const dd = String(brt.getUTCDate()).padStart(2, '0');
+      const mm = String(brt.getUTCMonth() + 1).padStart(2, '0');
+      const hh = String(brt.getUTCHours()).padStart(2, '0');
+      const mi = String(brt.getUTCMinutes()).padStart(2, '0');
+      const hojeBrt = new Date(Date.now() - 3 * 60 * 60 * 1000);
+      const ehHoje = brt.getUTCDate() === hojeBrt.getUTCDate() && brt.getUTCMonth() === hojeBrt.getUTCMonth();
+      const label = `${ehHoje ? 'Hoje' : `${dd}/${mm}`} às ${hh}:${mi}`;
+      return { timestampMs: d.getTime(), label, ehHoje };
+    }
+  }
+  return { timestampMs: inicio + 3600 * 1000, label: 'Próximo dia útil às 08:30', ehHoje: false };
+}
+
+/**
+ * Sincroniza contatos reais salvos na agenda do WhatsApp da loja para a tabela `clientes`
+ * sem sobrescrever opt_out ou ultima_notificacao já registrados.
+ */
+async function sincronizarContatosLojaParaBanco({ maxPaginas = 12, porPagina = 250 } = {}) {
+  if (!pool || typeof pool.query !== 'function' || typeof whatsappAdapter?.listarContatosWAPI !== 'function') {
+    return { sincronizados: 0, novos: 0 };
+  }
+  const contatosBloqueados = carregarContatosBloqueados();
+  const vistos = new Set();
+  const lote = [];
+
+  for (let p = 1; p <= maxPaginas; p++) {
+    const { contacts, totalPages } = await whatsappAdapter.listarContatosWAPI(p, porPagina).catch(() => ({
+      contacts: [],
+      totalPages: 0,
+    }));
+    if (!Array.isArray(contacts) || contacts.length === 0) break;
+    for (const c of contacts) {
+      const tel = normalizarTelefoneCampanha(c?.phone || c?.id || c?.jid || '');
+      if (!tel || vistos.has(tel) || isContatoBloqueadoCampanha(tel, contatosBloqueados)) continue;
+      vistos.add(tel);
+      const nome = String(c?.name || c?.pushName || c?.notify || '').trim().slice(0, 120) || null;
+      lote.push({ tel, nome });
+    }
+    if (p >= totalPages) break;
+  }
+
+  let novos = 0;
+  for (let i = 0; i < lote.length; i += 100) {
+    const sub = lote.slice(i, i + 100);
+    const tels = sub.map((x) => x.tel);
+    const nomes = sub.map((x) => x.nome || 'Cliente WhatsApp');
+    try {
+      const r = await pool.query(
+        `INSERT INTO clientes (telefone, nome, opt_out, ultima_compra)
+         SELECT t, n, false, NULL
+         FROM UNNEST($1::text[], $2::text[]) AS u(t, n)
+         ON CONFLICT (telefone) DO NOTHING;`,
+        [tels, nomes]
+      );
+      novos += Number(r?.rowCount || 0);
+    } catch (_) {}
+  }
+
+  return { sincronizados: lote.length, novos };
+}
+
 /**
  * Valida se o momento atual está dentro da janela permitida para disparos comerciais
  */
@@ -239,11 +328,12 @@ async function enviarMensagemIndividualHumanizada({
   nome,
   templateSpintax,
   imagemBase64OuUrl = null,
+  imagensBase64OuUrl = null,
   videoBase64OuUrl = null,
   videoObj = null,
   origemCampanha = 'GERAL',
 }) {
-  const cleanPhone = String(telefone || '').replace(/[^0-9]/g, '');
+  const cleanPhone = normalizarTelefoneCampanha(telefone) || String(telefone || '').replace(/[^0-9]/g, '');
   if (!cleanPhone || cleanPhone.length < 10) {
     return { sucesso: false, motivo: 'TELEFONE_INVALIDO' };
   }
@@ -266,11 +356,16 @@ async function enviarMensagemIndividualHumanizada({
     return { sucesso: false, motivo: 'CONTATO_ESPECIAL_BLOQUEADO' };
   }
 
-  // 3. Monta texto personalizado com Spintax
+  // 3. Monta texto personalizado com Spintax e lista de páginas do encarte (até 10 fotos)
   const textoFinal = formatarMensagemParaCliente(templateSpintax, nome);
+  const listaImagens = (
+    Array.isArray(imagensBase64OuUrl) && imagensBase64OuUrl.length > 0
+      ? imagensBase64OuUrl
+      : (imagemBase64OuUrl ? [imagemBase64OuUrl] : [])
+  ).filter(Boolean).slice(0, 10);
 
   try {
-    console.log(`📤 [Disparo Humanizado] Enviando para ${nome || 'Cliente'} (${cleanPhone})...`);
+    console.log(`📤 [Disparo Humanizado] Enviando para ${nome || 'Cliente'} (${cleanPhone})${listaImagens.length > 1 ? ` [${listaImagens.length} fotos]` : ''}...`);
     const temVideo = Boolean(videoBase64OuUrl || videoObj);
     let retorno;
     if (temVideo && typeof whatsappAdapter?.enviarVideoUniversal === 'function') {
@@ -280,8 +375,14 @@ async function enviarMensagemIndividualHumanizada({
         textoFinal,
         { videoObj: videoObj || null }
       );
-    } else if (imagemBase64OuUrl && typeof whatsappAdapter?.enviarImagemUniversal === 'function') {
-      retorno = await whatsappAdapter.enviarImagemUniversal(cleanPhone, imagemBase64OuUrl, textoFinal);
+    } else if (listaImagens.length > 0 && typeof whatsappAdapter?.enviarImagemUniversal === 'function') {
+      retorno = await whatsappAdapter.enviarImagemUniversal(cleanPhone, listaImagens[0], textoFinal);
+      for (let p = 1; p < listaImagens.length; p++) {
+        await sleep(1200 + Math.floor(Math.random() * 500));
+        await whatsappAdapter.enviarImagemUniversal(cleanPhone, listaImagens[p], '').catch((errPag) => {
+          console.warn(`[Disparo Humanizado] Falha na página ${p + 1} para ${cleanPhone}:`, errPag.message);
+        });
+      }
     } else {
       retorno = await whatsappAdapter.enviarTextoUniversal(cleanPhone, textoFinal);
     }
@@ -307,12 +408,12 @@ async function enviarMensagemIndividualHumanizada({
         .catch((e) => console.warn('Aviso update cliente:', e.message));
 
       // Registra na tabela de conversas para histórico
-      const tipoMsgHistorico = temVideo ? 'video' : (imagemBase64OuUrl ? 'imagem' : 'texto');
+      const tipoMsgHistorico = temVideo ? 'video' : (listaImagens.length > 0 ? 'imagem' : 'texto');
       await pool
         .query(
           `INSERT INTO conversas (cliente_telefone, nome_cliente, mensagem_cliente, tipo_mensagem, resposta_ia, tempo_resposta_ms, criado_em)
            VALUES ($1, $2, $3, $4, $5, 0, NOW());`,
-          [cleanPhone, nome, `[CAMPANHA: ${origemCampanha}]`, tipoMsgHistorico, textoFinal]
+          [cleanPhone, nome, `[CAMPANHA: ${origemCampanha}${listaImagens.length > 1 ? ` ${listaImagens.length}p` : ''}]`, tipoMsgHistorico, textoFinal]
         )
         .catch((e) => console.warn('Aviso insert conversa:', e.message));
     }
@@ -328,16 +429,26 @@ async function enviarMensagemIndividualHumanizada({
  * Executa uma campanha segmentada para uma Coorte específica
  */
 async function executarCampanhaCoorte({
-  tipoCoorte, // 'REATIVACAO_D15', 'CHURRASCO_SEXTA', 'DIA_A_DIA', 'AGUA_20L', 'OFERTA_RELAMPAGO_CHEFE'
+  tipoCoorte, // 'REATIVACAO_D15', 'CHURRASCO_SEXTA', 'DIA_A_DIA', 'AGUA_20L', 'OFERTA_RELAMPAGO_CHEFE', 'ENCARTE_LOJA'
   templateSpintax,
   imagemBase64OuUrl = null,
+  imagensBase64OuUrl = null,
   videoBase64OuUrl = null,
   videoObj = null,
   limiteDisparos,
   limiteEnvios,
   forcarHorario = false, // true apenas para testes manuais
+  respeitarJanelaEmTempoReal = false,
+  tetoDiarioOverride = null,
+  intervaloNotificacaoDias = 3,
 } = {}) {
+  const tetoDiarioEfetivo = Math.min(Math.max(Number(tetoDiarioOverride || 400), 1), 400);
   const limiteEfetivo = Math.min(Math.max(Number(limiteDisparos ?? limiteEnvios ?? 250) || 250, 1), 400);
+  const listaImagensCampanha = (
+    Array.isArray(imagensBase64OuUrl) && imagensBase64OuUrl.length > 0
+      ? imagensBase64OuUrl
+      : (imagemBase64OuUrl ? [imagemBase64OuUrl] : [])
+  ).filter(Boolean).slice(0, 10);
 
   if (typeof redisService?.definirAbortarCampanha === 'function') {
     await redisService.definirAbortarCampanha(false).catch(() => {});
@@ -347,7 +458,7 @@ async function executarCampanhaCoorte({
 
   console.log('======================================================================');
   console.log(`📢 INICIANDO DISPARO HUMANIZADO - COORTE: ${tipoCoorte}`);
-  console.log(`🎯 Meta do Lote: ${limiteEfetivo} clientes | Teto Hoje: ${totalHojeInicio}/400`);
+  console.log(`🎯 Meta do Lote: ${limiteEfetivo} clientes | Teto Hoje: ${totalHojeInicio}/${tetoDiarioEfetivo}`);
   console.log('======================================================================');
 
   if (!forcarHorario && !isJanelaComercialPermitida()) {
@@ -363,7 +474,7 @@ async function executarCampanhaCoorte({
     querySql = `
       SELECT telefone, nome 
       FROM clientes 
-      WHERE opt_out = false 
+      WHERE COALESCE(opt_out, false) = false 
         AND (ultima_compra <= NOW() - INTERVAL '15 days' OR ultima_compra IS NULL)
         AND (ultima_notificacao <= NOW() - INTERVAL '7 days' OR ultima_notificacao IS NULL)
       ORDER BY COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
@@ -373,7 +484,7 @@ async function executarCampanhaCoorte({
     querySql = `
       SELECT telefone, nome 
       FROM clientes 
-      WHERE opt_out = false 
+      WHERE COALESCE(opt_out, false) = false 
         AND ('churrasco' = ANY(tags) OR tags IS NULL OR tags = '{}')
         AND (ultima_notificacao <= NOW() - INTERVAL '5 days' OR ultima_notificacao IS NULL)
       ORDER BY COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
@@ -383,19 +494,21 @@ async function executarCampanhaCoorte({
     querySql = `
       SELECT telefone, nome 
       FROM clientes 
-      WHERE opt_out = false 
+      WHERE COALESCE(opt_out, false) = false 
         AND ('agua' = ANY(tags) OR tags IS NULL OR tags = '{}')
         AND (ultima_notificacao <= NOW() - INTERVAL '4 days' OR ultima_notificacao IS NULL)
       ORDER BY COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
       LIMIT $1;
     `;
   } else {
+    const dias = Math.max(1, Math.min(30, parseInt(intervaloNotificacaoDias, 10) || 7));
     querySql = `
       SELECT telefone, nome 
       FROM clientes 
-      WHERE opt_out = false 
-        AND (ultima_notificacao <= NOW() - INTERVAL '7 days' OR ultima_notificacao IS NULL)
-      ORDER BY COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
+      WHERE COALESCE(opt_out, false) = false 
+        AND telefone ~ '^[0-9]{10,13}$'
+        AND (ultima_notificacao <= NOW() - INTERVAL '${dias} days' OR ultima_notificacao IS NULL)
+      ORDER BY ultima_compra DESC NULLS LAST, COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
       LIMIT $1;
     `;
   }
@@ -443,18 +556,45 @@ async function executarCampanhaCoorte({
     const resultadoAborto = await checarAbortoCampanha();
     if (resultadoAborto) return resultadoAborto;
 
-    // Trava de segurança: limite diário global
-    if ((await obterTotalDisparosHojePersistido()) >= 400) {
-      console.log('🛑 Limite máximo diário de segurança (400 mensagens) atingido. Interrompendo fila do dia.');
-      break;
+    // Trava de janela comercial contínua (pausa limpa ao dar 11:30 ou 17:30 em campanhas programadas)
+    if (respeitarJanelaEmTempoReal && !forcarHorario && !isJanelaComercialPermitida()) {
+      const totalHojeJanela = await obterTotalDisparosHojePersistido();
+      console.log('⏸️ [Disparo Humanizado] Janela comercial encerrada durante o lote. Pausando para próxima janela...');
+      return {
+        executado: true,
+        abortado: false,
+        pausadoPorJanela: true,
+        motivo: 'JANELA_ENCERRADA',
+        coorte: tipoCoorte,
+        enviados,
+        falhas,
+        totalHoje: totalHojeJanela,
+      };
     }
 
-    // A) Envio individual com personalização e mídia opcional (vídeo ou imagem)
+    // Trava de segurança: limite diário global
+    if ((await obterTotalDisparosHojePersistido()) >= tetoDiarioEfetivo) {
+      console.log(`🛑 Limite diário anti-ban (${tetoDiarioEfetivo} envios) atingido. Interrompendo lote de hoje.`);
+      const totalHojeTeto = await obterTotalDisparosHojePersistido();
+      return {
+        executado: true,
+        abortado: false,
+        pausadoPorTeto: true,
+        motivo: 'TETO_DIARIO_ATINGIDO',
+        coorte: tipoCoorte,
+        enviados,
+        falhas,
+        totalHoje: totalHojeTeto,
+      };
+    }
+
+    // A) Envio individual com personalização e mídia opcional (vídeo ou álbum/imagem)
     const resultado = await enviarMensagemIndividualHumanizada({
       telefone: c.telefone,
       nome: c.nome,
       templateSpintax,
-      imagemBase64OuUrl,
+      imagemBase64OuUrl: listaImagensCampanha[0] || null,
+      imagensBase64OuUrl: listaImagensCampanha,
       videoBase64OuUrl,
       videoObj,
       origemCampanha: tipoCoorte,
@@ -486,9 +626,11 @@ async function executarCampanhaCoorte({
       continue;
     }
 
-    // C) Jitter Randômico entre envios (35s a 75s)
+    // C) Jitter Randômico entre envios (45s–90s p/ encarte multi-fotos; 35s–75s p/ 1 foto/texto)
     if (i < clientes.length - 1) {
-      const delaySegundos = Math.floor(Math.random() * (75 - 35 + 1)) + 35;
+      const minSeg = listaImagensCampanha.length > 1 ? 45 : 35;
+      const maxSeg = listaImagensCampanha.length > 1 ? 90 : 75;
+      const delaySegundos = Math.floor(Math.random() * (maxSeg - minSeg + 1)) + minSeg;
       console.log(`⏳ [Anti-Ban] Aguardando ${delaySegundos}s para o próximo cliente (jitter randômico)...`);
       await sleep(delaySegundos * 1000);
     }
@@ -514,6 +656,9 @@ async function executarCampanhaCoorte({
 module.exports = {
   resolverSpintax,
   isJanelaComercialPermitida,
+  calcularProximaJanelaComercialBRT,
+  normalizarTelefoneCampanha,
+  sincronizarContatosLojaParaBanco,
   formatarMensagemParaCliente,
   enviarMensagemIndividualHumanizada,
   executarCampanhaCoorte,
