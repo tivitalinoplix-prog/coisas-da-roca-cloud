@@ -46,7 +46,15 @@ async function upsertCliente({ telefone, nome, bairro }) {
  */
 async function registrarPedido({ clienteTelefone, itensAcougue, itensMercearia, formaPagamento, respostaIA, valorEstimado }) {
   if (!clienteTelefone) return null;
+  const telLimpo = String(clienteTelefone).trim();
   try {
+    await pool.query(
+      `INSERT INTO clientes (telefone, nome, ultima_compra, opt_out)
+       VALUES ($1, 'Cliente WhatsApp', NOW(), false)
+       ON CONFLICT (telefone) DO NOTHING;`,
+      [telLimpo]
+    ).catch(() => {});
+
     const res = await pool.query(
       `INSERT INTO pedidos (
          cliente_telefone, itens_acougue, itens_mercearia,
@@ -55,7 +63,7 @@ async function registrarPedido({ clienteTelefone, itensAcougue, itensMercearia, 
        ) VALUES ($1, $2, $3, $4, $5, $6, 'RECEBIDO', NOW())
        RETURNING *;`,
       [
-        String(clienteTelefone).trim(),
+        telLimpo,
         JSON.stringify(itensAcougue || []),
         JSON.stringify(itensMercearia || []),
         valorEstimado ? Number(valorEstimado) : null,

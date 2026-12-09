@@ -328,7 +328,7 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
     throw new Error('Nenhuma GEMINI_API_KEY configurada no ambiente.');
   }
 
-  const padrao = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash'];
+  const padrao = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
   const modelos = Array.isArray(modelosPrioritarios) && modelosPrioritarios.length
     ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^(?:gemini-3\.5-flash(?:-lite)?|gemini-2\.5-flash)$/i.test(String(m))))))
     : padrao;
@@ -341,7 +341,7 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
 
     for (const modelName of modelos) {
       const controller = new AbortController();
-      const timeoutMs = 8000;
+      const timeoutMs = 11000;
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
@@ -695,13 +695,16 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
       continue;
     }
 
-    // Heurística de endereço puro
-    const temPalavraCarneOuItem = /\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|maminha|file|filé|bife|carne|frango|linguica|linguiça|agua|água|galao|galão|carvao|carvão|queijo|arroz|feijao|feijão|oleo|óleo|refrigerante|coca|guarana)\b/i.test(seg);
-    const temPadraoEndereco = /\b(rua|av\.?|avenida|travessa|estrada|rodovia|alameda|condom[ií]nio|lote|quadra|retirada|retira\s+no\s+balc[aã]o|balc[aã]o)\b/i.test(seg);
-    const temBairroComNumero = /\b(centro|cavaleiros|imbetiba|aroeira|gl[oó]ria|visconde|miramar|riviera|lagoa|granja|aeroporto|praia campista|cancela preta|sol y mar)\b/i.test(seg) && /(\d+|casa|apto|bloco|-)/i.test(seg);
+    // Heurística de endereço puro (inclusive frases como "Pode entregar na Rua X, 31" ou "Edifício ...")
+    const segSemPrefixoEnd = seg
+      .replace(/^(?:meu\s+endere[çc]o\s+(?:[eé]|fica\s+(?:na|no))|pode\s+(?:entregar|mandar|enviar)\s+(?:na|no|em|para)|entregar?\s+(?:na|no|em|para)|endere[çc]o\s*[:\-]?)\s+/i, '')
+      .trim();
+    const temPalavraCarneOuItem = /\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|maminha|file|filé|bife|carne|frango|linguica|linguiça|agua|água|galao|galão|carvao|carvão|queijo|arroz|feijao|feijão|oleo|óleo|refrigerante|coca|guarana)\b/i.test(segSemPrefixoEnd);
+    const temPadraoEndereco = /\b(rua|av\.?|avenida|travessa|estrada|rodovia|alameda|pra[çc]a|largo|servid[aã]o|condom[ií]nio|edif[ií]cio|pr[eé]dio|lote|quadra|retirada|retira\s+no\s+balc[aã]o|balc[aã]o)\b/i.test(segSemPrefixoEnd);
+    const temBairroComNumero = /\b(centro|cavaleiros|imbetiba|aroeira|gl[oó]ria|visconde|miramar|riviera|lagoa|granja|aeroporto|praia campista|cancela preta|sol y mar|novo horizonte)\b/i.test(segSemPrefixoEnd) && /(\d+|casa|apto|apartamento|bloco|-)/i.test(segSemPrefixoEnd);
 
     if (!temPalavraCarneOuItem && (temPadraoEndereco || temBairroComNumero)) {
-      enderecoEntrega = /balc[aã]o|retira/i.test(seg) && seg.length < 30 ? 'Retirada no Balcão' : seg;
+      enderecoEntrega = /balc[aã]o|retira/i.test(segSemPrefixoEnd) && segSemPrefixoEnd.length < 35 ? 'Retirada no Balcão' : segSemPrefixoEnd;
       continue;
     }
 
@@ -924,7 +927,7 @@ Responda APENAS com JSON válido (sem markdown):
     const rawJson = await chamarGeminiComResiliencia(
       systemInstruction,
       [{ role: 'user', parts: [{ text: textoBase }] }],
-      ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash'],
+      ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'],
       { responseMimeType: 'application/json', temperature: 0.0 }
     );
     const limpo = String(rawJson).replace(/```json/gi, '').replace(/```/g, '').trim();

@@ -318,24 +318,31 @@ async function processarEdicaoDiretaJussara({
 
   if (ehResumoEditado) {
     const textoSemAvisoFinal = txtOriginal
-      .replace(/\n*_?Confira os itens[\s\S]*$/i, '')
+      .replace(/\n*_?(?:Confira os itens|Por favor,\s*confira os itens|Seu pedido j[aá]\s*entrou em separa[çc][aã]o)[\s\S]*$/i, '')
       .replace(/^(?:[oó]timo,?\s*)?(?:pedido\s+(?:confirmado|anotado))[!.,:\s-]*/i, '')
       .replace(/\b(?:[oó]timo,?\s*)?(?:pedido\s+(?:confirmado|anotado))[!.\s]*$/i, '')
       .replace(/#(?:imprimir|comanda)\b/gi, '')
       .trim();
 
     const chaveAlvo = chaveCanonica || telAlvo;
+    const sessaoCli = typeof redisService?.obterSessao === 'function'
+      ? await redisService.obterSessao(chaveAlvo).catch(() => null)
+      : null;
+    const nomeSeguro = (sessaoCli?.clienteNome && !/^(acougue|a[çc]ougue|coisas da ro[çc]a|balc[aã]o)/i.test(sessaoCli.clienteNome))
+      ? sessaoCli.clienteNome
+      : (!/^(acougue|a[çc]ougue|coisas da ro[çc]a|balc[aã]o)/i.test(String(pushName || '')) ? pushName : 'Cliente Balcao');
+
     const dadosEditados = await extrairPedidoEstruturadoEscutadora(textoSemAvisoFinal || txtOriginal, {
       isEtiquetaExplicita: true,
       textoExplicito: textoSemAvisoFinal || txtOriginal,
-      clienteNome: pushName || 'Cliente Balcao',
+      clienteNome: nomeSeguro,
       clienteTelefone: telAlvo || chaveAlvo,
     });
 
     if (dadosEditados && Array.isArray(dadosEditados.itens) && dadosEditados.itens.length > 0) {
       const previaAtualizada = {
         pedidoId: `RES-${Math.floor(1000 + Math.random() * 9000)}`,
-        clienteNome: dadosEditados.clienteNome || pushName || 'Cliente Balcao',
+        clienteNome: dadosEditados.clienteNome || nomeSeguro,
         clienteTelefone: telAlvo || chaveAlvo,
         enderecoEntrega: dadosEditados.enderecoEntrega || 'A confirmar',
         formaPagamento: dadosEditados.formaPagamento || 'A confirmar',
