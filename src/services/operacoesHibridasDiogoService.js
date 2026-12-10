@@ -44,7 +44,7 @@ const TEXTO_PADRAO_ENCARTE =
 
 function obterListaImagensOferta(oferta = {}) {
   const arr = Array.isArray(oferta?.imagensBase64) ? oferta.imagensBase64.filter(Boolean) : [];
-  if (arr.length > 0) return arr.slice(0, 10);
+  if (arr.length > 0) return arr.slice(0, 15);
   if (oferta?.imagemBase64) return [oferta.imagemBase64];
   return [];
 }
@@ -120,43 +120,58 @@ async function capturarMidiaAlbumEncarteSeAtivo({
     : false;
   if (!ativo) return { capturado: false };
 
-  const rascunhoAtual = (await obterRascunhoOferta()) || {
-    texto: TEXTO_PADRAO_ENCARTE,
-    imagensBase64: [],
-    tipoCoorte: 'OFERTA_RELAMPAGO_CHEFE',
-    tituloCampanha: 'Encarte Oficial da Loja',
-    limitePadrao: 250,
-    criadoPor: autorKey,
-    criadoEm: new Date().toISOString(),
-  };
-
-  if (temImg) {
-    const lista = obterListaImagensOferta(rascunhoAtual);
-    const assinaturaNova = String(base64Image).slice(0, 120);
-    const jaExiste = lista.some((img) => String(img).slice(0, 120) === assinaturaNova);
-    if (!jaExiste && lista.length < 10) {
-      lista.push(base64Image);
+  let lockAlbum = false;
+  if (typeof redisService?.adquirirLock === 'function') {
+    for (let tent = 0; tent < 12; tent++) {
+      lockAlbum = await redisService.adquirirLock('__encarte_album__', 15).catch(() => false);
+      if (lockAlbum) break;
+      await new Promise((r) => setTimeout(r, 250));
     }
-    rascunhoAtual.imagensBase64 = lista;
-    rascunhoAtual.imagemBase64 = lista[0] || null;
-  } else if (temVid) {
-    rascunhoAtual.videoUrl = videoUrl || null;
-    rascunhoAtual.base64Video = base64Video || null;
-    rascunhoAtual.videoObj = videoObj || null;
-    rascunhoAtual.videoMimeType = videoMimeType || 'video/mp4';
   }
 
-  await salvarRascunhoOferta(rascunhoAtual);
-  if (typeof redisService?.definirModoMontagemEncarte === 'function') {
-    await redisService.definirModoMontagemEncarte(autorKey, true).catch(() => {});
+  try {
+    const rascunhoAtual = (await obterRascunhoOferta()) || {
+      texto: TEXTO_PADRAO_ENCARTE,
+      imagensBase64: [],
+      tipoCoorte: 'OFERTA_RELAMPAGO_CHEFE',
+      tituloCampanha: 'Encarte Oficial da Loja',
+      limitePadrao: 250,
+      criadoPor: autorKey,
+      criadoEm: new Date().toISOString(),
+    };
+
+    if (temImg) {
+      const lista = obterListaImagensOferta(rascunhoAtual);
+      const assinaturaNova = String(base64Image).slice(0, 120);
+      const jaExiste = lista.some((img) => String(img).slice(0, 120) === assinaturaNova);
+      if (!jaExiste && lista.length < 15) {
+        lista.push(base64Image);
+      }
+      rascunhoAtual.imagensBase64 = lista;
+      rascunhoAtual.imagemBase64 = lista[0] || null;
+    } else if (temVid) {
+      rascunhoAtual.videoUrl = videoUrl || null;
+      rascunhoAtual.base64Video = base64Video || null;
+      rascunhoAtual.videoObj = videoObj || null;
+      rascunhoAtual.videoMimeType = videoMimeType || 'video/mp4';
+    }
+
+    await salvarRascunhoOferta(rascunhoAtual);
+    if (typeof redisService?.definirModoMontagemEncarte === 'function') {
+      await redisService.definirModoMontagemEncarte(autorKey, true).catch(() => {});
+    }
+    if (messageId && typeof whatsappAdapter?.enviarReacaoUniversal === 'function') {
+      await whatsappAdapter.enviarReacaoUniversal(destinoEnvio || telefoneResolvido, messageId, '📸').catch(() => {});
+    }
+    return {
+      capturado: true,
+      totalPaginas: obterListaImagensOferta(rascunhoAtual).length,
+    };
+  } finally {
+    if (lockAlbum && typeof redisService?.liberarLock === 'function') {
+      await redisService.liberarLock('__encarte_album__').catch(() => {});
+    }
   }
-  if (messageId && typeof whatsappAdapter?.enviarReacaoUniversal === 'function') {
-    await whatsappAdapter.enviarReacaoUniversal(destinoEnvio || telefoneResolvido, messageId, '📸').catch(() => {});
-  }
-  return {
-    capturado: true,
-    totalPaginas: obterListaImagensOferta(rascunhoAtual).length,
-  };
 }
 
 // Mapa fixo de LIDs verificados da gerência e loja (imune a reinício de Redis ou Cenário 2 W-API)
@@ -740,7 +755,7 @@ async function processarComandoDiogo({
     const existente = montagemAberta ? await obterRascunhoOferta() : null;
     const imagensLista = existente ? obterListaImagensOferta(existente) : [];
 
-    if (isImage && base64Image && imagensLista.length < 10) {
+    if (isImage && base64Image && imagensLista.length < 15) {
       const sig = String(base64Image).slice(0, 120);
       if (!imagensLista.some((im) => String(im).slice(0, 120) === sig)) {
         imagensLista.push(base64Image);

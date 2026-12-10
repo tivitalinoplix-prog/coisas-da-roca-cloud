@@ -356,13 +356,13 @@ async function enviarMensagemIndividualHumanizada({
     return { sucesso: false, motivo: 'CONTATO_ESPECIAL_BLOQUEADO' };
   }
 
-  // 3. Monta texto personalizado com Spintax e lista de páginas do encarte (até 10 fotos)
+  // 3. Monta texto personalizado com Spintax e lista de páginas do encarte (até 15 fotos)
   const textoFinal = formatarMensagemParaCliente(templateSpintax, nome);
   const listaImagens = (
     Array.isArray(imagensBase64OuUrl) && imagensBase64OuUrl.length > 0
       ? imagensBase64OuUrl
       : (imagemBase64OuUrl ? [imagemBase64OuUrl] : [])
-  ).filter(Boolean).slice(0, 10);
+  ).filter(Boolean).slice(0, 15);
 
   try {
     console.log(`📤 [Disparo Humanizado] Enviando para ${nome || 'Cliente'} (${cleanPhone})${listaImagens.length > 1 ? ` [${listaImagens.length} fotos]` : ''}...`);
@@ -448,7 +448,7 @@ async function executarCampanhaCoorte({
     Array.isArray(imagensBase64OuUrl) && imagensBase64OuUrl.length > 0
       ? imagensBase64OuUrl
       : (imagemBase64OuUrl ? [imagemBase64OuUrl] : [])
-  ).filter(Boolean).slice(0, 10);
+  ).filter(Boolean).slice(0, 15);
 
   if (typeof redisService?.definirAbortarCampanha === 'function') {
     await redisService.definirAbortarCampanha(false).catch(() => {});
