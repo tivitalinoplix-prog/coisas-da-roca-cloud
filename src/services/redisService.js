@@ -559,7 +559,7 @@ async function obterCampanhaProgramada() {
 }
 
 async function limparCampanhaProgramada() {
-  memConfigs.delete('campanha_programada');
+  memCacheJson.delete('campanha_programada');
   if (isRedisConectado()) {
     try {
       await redisClient.del('config:campanha_programada');
@@ -572,7 +572,7 @@ async function definirModoMontagemEncarte(autorKey, ativo = true, ttlSeg = TTL_E
   const chave = `encarte_montagem:${String(autorKey || 'default').trim()}`;
   const redisKey = `config:${chave}`;
   if (!ativo) {
-    memConfigs.delete(chave);
+    memCacheJson.delete(chave);
     if (isRedisConectado()) {
       try {
         await redisClient.del(redisKey);
