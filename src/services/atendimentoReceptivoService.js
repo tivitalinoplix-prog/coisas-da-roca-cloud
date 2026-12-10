@@ -322,10 +322,81 @@ function isHorarioComercialAberto() {
   return verificarExpedienteLojaBRT().aberto;
 }
 
+async function chamarGroqLlamaFallback(systemInstruction, contents, generationExtra = {}) {
+  const groqKey = String(process.env.GROQ_API_KEY || '').trim();
+  if (!groqKey) return '';
+
+  const modelosGroq = Array.from(new Set([
+    process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+  ].filter(Boolean)));
+
+  const messages = [];
+  if (systemInstruction && String(systemInstruction).trim()) {
+    messages.push({ role: 'system', content: String(systemInstruction).trim() });
+  }
+  if (Array.isArray(contents)) {
+    for (const item of contents) {
+      const role = item?.role === 'model' || item?.role === 'assistant' ? 'assistant' : 'user';
+      const parts = Array.isArray(item?.parts) ? item.parts : [];
+      const texto = parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join('\n').trim();
+      if (texto) messages.push({ role, content: texto });
+    }
+  }
+  if (!messages.length) return '';
+
+  let ultimoErroGroq = null;
+  for (const modelName of modelosGroq) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    try {
+      const body = {
+        model: modelName,
+        messages,
+        temperature: typeof generationExtra.temperature === 'number' ? generationExtra.temperature : 0.0,
+        max_tokens: generationExtra.maxOutputTokens || 2048,
+      };
+      if (generationExtra.responseMimeType === 'application/json') {
+        body.response_format = { type: 'json_object' };
+      }
+
+      const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        throw new Error(`HTTP ${resp.status} ${errBody.slice(0, 180)}`);
+      }
+      const data = await resp.json();
+      const texto = data?.choices?.[0]?.message?.content || '';
+      if (String(texto).trim()) {
+        console.log(`[atendimentoReceptivoService] Fallback Groq Cloud (${modelName}) respondeu com sucesso.`);
+        return String(texto).trim();
+      }
+    } catch (err) {
+      clearTimeout(timeoutId);
+      ultimoErroGroq = err;
+      console.warn(`[atendimentoReceptivoService] Falha no fallback Groq (${modelName}): ${err.message}`);
+    }
+  }
+  if (ultimoErroGroq) throw ultimoErroGroq;
+  return '';
+}
+
 async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPrioritarios = null, generationExtra = {}) {
   const chaves = obterChavesGemini();
-  if (!chaves.length) {
-    throw new Error('Nenhuma GEMINI_API_KEY configurada no ambiente.');
+  const temGroq = Boolean(String(process.env.GROQ_API_KEY || '').trim());
+  if (!chaves.length && !temGroq) {
+    throw new Error('Nenhuma GEMINI_API_KEY ou GROQ_API_KEY configurada no ambiente.');
   }
 
   const padrao = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
@@ -376,7 +447,16 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
     }
   }
 
-  throw ultimoErro || new Error('Todos os modelos Gemini falharam.');
+  if (temGroq) {
+    try {
+      const textoGroq = await chamarGroqLlamaFallback(systemInstruction, contents, generationExtra);
+      if (textoGroq) return textoGroq;
+    } catch (errGroq) {
+      ultimoErro = errGroq;
+    }
+  }
+
+  throw ultimoErro || new Error('Todos os modelos Gemini/Groq falharam.');
 }
 
 /**

@@ -110,7 +110,48 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem backticks):
       }
     }
   }
-  return null;
+
+  return transcreverAudioComGroqWhisper(cleanAudio, clienteTelefone);
+}
+
+async function transcreverAudioComGroqWhisper(cleanAudio, clienteTelefone) {
+  const groqKey = String(process.env.GROQ_API_KEY || '').trim();
+  if (!groqKey || !cleanAudio) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const buffer = Buffer.from(cleanAudio, 'base64');
+    const formData = new FormData();
+    formData.append('file', new Blob([buffer], { type: 'audio/ogg' }), 'audio.ogg');
+    formData.append('model', process.env.GROQ_WHISPER_MODEL || 'whisper-large-v3-turbo');
+    formData.append('language', 'pt');
+
+    const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${groqKey}` },
+      body: formData,
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const transcricao = String(data?.text || '').trim();
+    if (!transcricao) return null;
+
+    console.log('[geminiService] Áudio transcrito com sucesso via Groq Whisper.');
+    return {
+      cliente_telefone: clienteTelefone,
+      transcricao_literal: transcricao,
+      itens_acougue: [],
+      itens_mercearia: [],
+      observacoes: 'Transcrito via Groq Whisper',
+    };
+  } catch (err) {
+    console.warn(`[geminiService] Falha no fallback Groq Whisper: ${err.message}`);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function lerListaComprasImagem(imageUrl) {
