@@ -12,21 +12,30 @@ if (fs.existsSync(dictPath)) {
   }
 }
 
-async function processarAudioComGemini(base64Audio, clienteTelefone, apiKey = null) {
-  if (!base64Audio) return null;
-  const chaves = Array.from(new Set([
+let geminiKeyCursor = 0;
+
+function obterChavesGeminiRotacionadas(apiKey = null) {
+  const base = Array.from(new Set([
     apiKey,
     process.env.GEMINI_API_KEY,
     process.env.GEMINI_API_KEY_FALLBACK,
     process.env.GOOGLE_API_KEY,
   ].filter((k) => Boolean(k && String(k).trim()))));
-  if (!chaves.length) return null;
+  if (base.length <= 1) return base;
+  const offset = geminiKeyCursor % base.length;
+  geminiKeyCursor = (geminiKeyCursor + 1) % 100000;
+  return [...base.slice(offset), ...base.slice(0, offset)];
+}
+
+async function processarAudioComGemini(base64Audio, clienteTelefone, apiKey = null) {
+  if (!base64Audio) return null;
+  const chaves = obterChavesGeminiRotacionadas(apiKey);
+  if (!chaves.length && !String(process.env.GROQ_API_KEY || '').trim()) return null;
 
   const envExecutor = process.env.GEMINI_MODEL_EXECUTOR || process.env.GEMINI_MODEL;
   const modelosAudio = Array.from(new Set([
-    (envExecutor && /^(?:gemini-3\.5-flash(?:-lite)?|gemini-2\.5-flash)$/i.test(envExecutor)) ? envExecutor : 'gemini-3.5-flash-lite',
+    (envExecutor && /^gemini-3\.5-flash(?:-lite)?$/i.test(envExecutor)) ? envExecutor : 'gemini-3.5-flash-lite',
     'gemini-3.5-flash-lite',
-    'gemini-2.5-flash',
     'gemini-3.5-flash',
   ]));
 
@@ -62,18 +71,16 @@ Responda APENAS com um objeto JSON válido (sem markdown, sem backticks):
 
   const cleanAudio = String(base64Audio).replace(/^data:audio\/[a-z0-9+.-]+;base64,/i, '');
 
-  for (const chave of chaves) {
+  for (let idx = 0; idx < chaves.length; idx++) {
+    const chave = chaves[idx];
     for (const mod of modelosAudio) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000);
+      const timeout = setTimeout(() => controller.abort(), 13000);
       try {
         const generationConfig = {
           temperature: 0.1,
           responseMimeType: 'application/json',
         };
-        if (mod.includes('2.5')) {
-          generationConfig.thinkingConfig = { thinkingBudget: 0 };
-        }
 
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${mod}:generateContent?key=${chave}`;
         const response = await fetch(endpoint, {
@@ -156,11 +163,7 @@ async function transcreverAudioComGroqWhisper(cleanAudio, clienteTelefone) {
 
 async function lerListaComprasImagem(imageUrl) {
   if (!imageUrl) return '';
-  const chaves = Array.from(new Set([
-    process.env.GEMINI_API_KEY,
-    process.env.GEMINI_API_KEY_FALLBACK,
-    process.env.GOOGLE_API_KEY,
-  ].filter((k) => Boolean(k && String(k).trim()))));
+  const chaves = obterChavesGeminiRotacionadas();
   if (!chaves.length) return '';
 
   try {
@@ -183,7 +186,7 @@ async function lerListaComprasImagem(imageUrl) {
 
     if (!base64Img) return '';
 
-    const modelosVision = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.5-flash'];
+    const modelosVision = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
     for (const apiKey of chaves) {
       for (const mod of modelosVision) {
         const controller = new AbortController();

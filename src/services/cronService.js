@@ -1,9 +1,82 @@
 const cron = require('node-cron');
 const disparoHumanizadoService = require('./disparoHumanizadoService');
 const { executarFechamentoExpediente } = require('./fechamentoExpedienteService');
+const { verificarExpedienteLojaBRT } = require('./atendimentoReceptivoService');
 const redisService = require('./redisService');
 const whatsappAdapter = require('./whatsappUniversalAdapter');
 const { CAMPANHAS_PRONTAS } = require('./campanhasCatalogo');
+
+const BOOT_SERVER_MS = Date.now();
+const TELEFONE_ALERTA_ENGENHARIA = String(process.env.TELEFONE_ALERTA_ENGENHARIA || '5522998586180').replace(/\D/g, '');
+const LIMITE_OFFLINE_IMPRESSORA_MIN = Math.max(10, parseInt(process.env.LIMITE_OFFLINE_IMPRESSORA_MIN || '20', 10));
+const COOLDOWN_ALERTA_IMPRESSORA_MIN = 60;
+
+async function verificarSaudeImpressoraProativa() {
+  if (
+    typeof redisService?.obterHeartbeatImpressao !== 'function' ||
+    typeof whatsappAdapter?.enviarTextoUniversal !== 'function'
+  ) {
+    return { checado: false, motivo: 'SEM_DEPENDENCIAS' };
+  }
+
+  const exp = verificarExpedienteLojaBRT();
+  if (!exp.aberto) {
+    return { checado: true, lojaAberta: false };
+  }
+
+  const agoraMs = Date.now();
+  const hb = await redisService.obterHeartbeatImpressao().catch(() => null);
+  const estadoAlerta = (await redisService.obterEstadoAlertaImpressora().catch(() => null)) || { offlineAlertado: false, ultimoAlertaMs: 0 };
+
+  const ultimoPingMs = Number(hb?.ultimoPingMs || 0);
+  const referenciaMs = ultimoPingMs > 0 ? ultimoPingMs : BOOT_SERVER_MS;
+  const minutosSemSinal = Math.floor((agoraMs - referenciaMs) / 60000);
+
+  if (minutosSemSinal >= LIMITE_OFFLINE_IMPRESSORA_MIN) {
+    const minDesdeUltimoAlerta = estadoAlerta.ultimoAlertaMs
+      ? Math.floor((agoraMs - Number(estadoAlerta.ultimoAlertaMs)) / 60000)
+      : 999;
+
+    if (!estadoAlerta.offlineAlertado || minDesdeUltimoAlerta >= COOLDOWN_ALERTA_IMPRESSORA_MIN) {
+      const horaUltimoSinal = ultimoPingMs > 0
+        ? new Date(ultimoPingMs).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+        : 'sem sinal desde o reinício do servidor';
+      const hostTxt = hb?.host || 'DESKTOP-CAIXA';
+      const msgAlerta =
+        `🚨 *ALERTA IMPRESSORA — COISAS DA ROÇA*\n\n` +
+        `A impressora térmica está há *${minutosSemSinal} minutos* sem se comunicar com o servidor durante o horário comercial!\n\n` +
+        `• *Computador:* ${hostTxt}\n` +
+        `• *Impressora:* ${hb?.printer || 'MP-100S TH'}\n` +
+        `• *Último sinal:* ${horaUltimoSinal}\n\n` +
+        `👉 _Verifique se o PC do caixa está ligado, com internet ou se houve queda de energia._`;
+      await whatsappAdapter.enviarTextoUniversal(TELEFONE_ALERTA_ENGENHARIA, msgAlerta).catch(() => {});
+      await redisService.salvarEstadoAlertaImpressora({
+        offlineAlertado: true,
+        ultimoAlertaMs: agoraMs,
+        host: hostTxt,
+      }).catch(() => {});
+      console.warn(`[Monitor Impressora] 🚨 Alerta enviado para ${TELEFONE_ALERTA_ENGENHARIA} (${minutosSemSinal} min sem ping).`);
+      return { checado: true, lojaAberta: true, alertaEnviado: true, minutosSemSinal };
+    }
+    return { checado: true, lojaAberta: true, offlineEmCooldown: true, minutosSemSinal };
+  }
+
+  if (estadoAlerta.offlineAlertado && ultimoPingMs > 0) {
+    const msgRecuperacao =
+      `✅ *IMPRESSORA ONLINE NOVAMENTE — COISAS DA ROÇA*\n\n` +
+      `A comunicação com a impressora *${hb?.printer || 'MP-100S TH'}* (${hb?.host || 'DESKTOP-CAIXA'}) foi restabelecida normalmente! 🖨️`;
+    await whatsappAdapter.enviarTextoUniversal(TELEFONE_ALERTA_ENGENHARIA, msgRecuperacao).catch(() => {});
+    await redisService.salvarEstadoAlertaImpressora({
+      offlineAlertado: false,
+      ultimoAlertaMs: 0,
+      recuperadoEmMs: agoraMs,
+    }).catch(() => {});
+    console.log(`[Monitor Impressora] ✅ Recuperação notificada para ${TELEFONE_ALERTA_ENGENHARIA}.`);
+    return { checado: true, lojaAberta: true, recuperacaoNotificada: true };
+  }
+
+  return { checado: true, lojaAberta: true, online: true, minutosSemSinal };
+}
 
 async function notificarProgressoCampanhaProgramada(destino, texto) {
   if (!destino || !texto || typeof whatsappAdapter?.enviarTextoUniversal !== 'function') return;
@@ -101,10 +174,12 @@ async function processarCampanhaProgramadaTick() {
       return { executado: true, abortado: true, enviados: envCiclo };
     }
 
+    const totalHojeApos = Number(resultado?.totalHoje ?? (await disparoHumanizadoService.obterTotalDisparosHojePersistido()));
     const semMaisElegiveis =
-      (resultado?.mensagem && /nenhum cliente eleg/i.test(resultado.mensagem)) ||
-      (envCiclo === 0 && !resultado?.pausadoPorJanela && !resultado?.pausadoPorTeto);
+      Boolean(resultado?.mensagem && /nenhum cliente eleg/i.test(resultado.mensagem)) ||
+      (envCiclo === 0 && Number(resultado?.falhas || 0) === 0 && !resultado?.pausadoPorJanela && !resultado?.pausadoPorTeto && totalHojeApos < tetoDiario);
     const bateuMeta = atual.metaTotal > 0 && atual.enviadosAcumulados >= atual.metaTotal;
+    const pausarParaProximoDia = Boolean(resultado?.pausadoPorTeto || totalHojeApos >= tetoDiario || (envCiclo === 0 && totalHojeApos >= tetoDiario - 10));
 
     if (bateuMeta || semMaisElegiveis) {
       atual.status = 'CONCLUIDA';
@@ -117,14 +192,14 @@ async function processarCampanhaProgramadaTick() {
     }
 
     const proxJanela = disparoHumanizadoService.calcularProximaJanelaComercialBRT(
-      resultado?.pausadoPorTeto ? Date.now() + 12 * 60 * 60 * 1000 : Date.now() + 30 * 60 * 1000
+      pausarParaProximoDia ? Date.now() + 12 * 60 * 60 * 1000 : Date.now() + 30 * 60 * 1000
     );
     atual.status = 'PAUSADA_JANELA';
     atual.iniciarEmMs = proxJanela.timestampMs;
     await redisService.salvarCampanhaProgramada(atual);
     await notificarProgressoCampanhaProgramada(
       atual.destinoNotificacao,
-      `⏸️ *Pausa anti-ban automática do encarte*\n• Enviados neste bloco: *${envCiclo}* | Acumulado: *${atual.enviadosAcumulados}*\n• Motivo: ${resultado?.pausadoPorTeto ? 'Teto diário de segurança atingido' : 'Janela comercial encerrada'}\n• Próxima retomada automática: *${proxJanela.label}*`
+      `⏸️ *Pausa anti-ban automática do encarte*\n• Enviados neste bloco: *${envCiclo}* | Acumulado: *${atual.enviadosAcumulados}*\n• Motivo: ${pausarParaProximoDia ? 'Teto diário de segurança atingido' : 'Janela comercial encerrada'}\n• Próxima retomada automática: *${proxJanela.label}*`
     );
     return { executado: true, pausado: true, enviados: envCiclo, proximaJanela: proxJanela.label };
   } finally {
@@ -221,11 +296,21 @@ function iniciarRotinasAgendadas() {
     }
   }, { timezone: 'America/Sao_Paulo' });
 
-  console.log('[CRON] Rotinas agendadas (D+15, Churrasco, Água 20L, Encarte Programado, Sentinela SGM e Fechamento 19h30) registradas.');
+  // 7. Monitor Proativo de Impressora Térmica: checa a cada 5 minutos em horário comercial
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      await verificarSaudeImpressoraProativa();
+    } catch (e) {
+      console.error('[CRON Monitor Impressora] Erro:', e.message);
+    }
+  }, { timezone: 'America/Sao_Paulo' });
+
+  console.log('[CRON] Rotinas agendadas (D+15, Churrasco, Água 20L, Encarte Programado, Sentinela SGM, Monitor Impressora e Fechamento 19h30) registradas.');
 }
 
 module.exports = {
   iniciarRotinasAgendadas,
   executarCronCampanhaSeLiberado,
   processarCampanhaProgramadaTick,
+  verificarSaudeImpressoraProativa,
 };

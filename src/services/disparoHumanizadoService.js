@@ -469,15 +469,23 @@ async function executarCampanhaCoorte({
     return { executado: false, motivo: 'FORA_DA_JANELA_COMERCIAL' };
   }
 
-  // 1. Consulta clientes elegíveis no Supabase de acordo com a Coorte
+  // 1. Consulta clientes elegíveis no Supabase de acordo com a Coorte (já filtrando bloqueados internos no SQL)
+  const ultimos8BloqueadosSql = Array.from(new Set(
+    carregarContatosBloqueados()
+      .map((d) => String(d || '').replace(/\D/g, ''))
+      .filter((d) => d.length >= 8)
+      .map((d) => d.slice(-8))
+      .concat(BLOQUEADOS_FALLBACK_ULTIMOS8)
+  ));
   let querySql = '';
-  const queryParams = [limiteEfetivo];
+  const queryParams = [limiteEfetivo, ultimos8BloqueadosSql];
 
   if (tipoCoorte === 'REATIVACAO_D15') {
     querySql = `
       SELECT telefone, nome 
       FROM clientes 
       WHERE COALESCE(opt_out, false) = false 
+        AND RIGHT(regexp_replace(telefone, '[^0-9]', '', 'g'), 8) <> ALL($2::text[])
         AND (ultima_compra <= NOW() - INTERVAL '15 days' OR ultima_compra IS NULL)
         AND (ultima_notificacao <= NOW() - INTERVAL '7 days' OR ultima_notificacao IS NULL)
       ORDER BY COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
@@ -488,6 +496,7 @@ async function executarCampanhaCoorte({
       SELECT telefone, nome 
       FROM clientes 
       WHERE COALESCE(opt_out, false) = false 
+        AND RIGHT(regexp_replace(telefone, '[^0-9]', '', 'g'), 8) <> ALL($2::text[])
         AND ('churrasco' = ANY(tags) OR tags IS NULL OR tags = '{}')
         AND (ultima_notificacao <= NOW() - INTERVAL '5 days' OR ultima_notificacao IS NULL)
       ORDER BY COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
@@ -498,6 +507,7 @@ async function executarCampanhaCoorte({
       SELECT telefone, nome 
       FROM clientes 
       WHERE COALESCE(opt_out, false) = false 
+        AND RIGHT(regexp_replace(telefone, '[^0-9]', '', 'g'), 8) <> ALL($2::text[])
         AND ('agua' = ANY(tags) OR tags IS NULL OR tags = '{}')
         AND (ultima_notificacao <= NOW() - INTERVAL '4 days' OR ultima_notificacao IS NULL)
       ORDER BY COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
@@ -509,7 +519,8 @@ async function executarCampanhaCoorte({
       SELECT telefone, nome 
       FROM clientes 
       WHERE COALESCE(opt_out, false) = false 
-        AND telefone ~ '^[0-9]{10,13}$'
+        AND telefone ~ '^55[0-9]{10,11}$'
+        AND RIGHT(regexp_replace(telefone, '[^0-9]', '', 'g'), 8) <> ALL($2::text[])
         AND (ultima_notificacao <= NOW() - INTERVAL '${dias} days' OR ultima_notificacao IS NULL)
       ORDER BY ultima_compra DESC NULLS LAST, COALESCE(ultima_notificacao, '2000-01-01'::timestamptz) ASC
       LIMIT $1;
@@ -553,6 +564,7 @@ async function executarCampanhaCoorte({
   }
 
   for (let i = 0; i < clientes.length; i++) {
+    if (enviados >= limiteEfetivo) break;
     const c = clientes[i];
 
     // Trava de abortamento em tempo real (#parar_disparo)
@@ -605,6 +617,7 @@ async function executarCampanhaCoorte({
 
     if (resultado.sucesso) {
       enviados++;
+      if (enviados >= limiteEfetivo) break;
     } else {
       falhas++;
       if (
