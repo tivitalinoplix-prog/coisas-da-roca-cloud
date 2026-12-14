@@ -3,50 +3,54 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<meta name="theme-color" content="#FBF8F4" />
+<meta name="theme-color" content="#FAF8F5" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-<meta name="apple-mobile-web-app-title" content="ACR Gestor" />
+<meta name="apple-mobile-web-app-title" content="Coisas da Roça" />
 <link rel="manifest" href="/assets/gestor-manifest.json" />
 <link rel="apple-touch-icon" href="/assets/logo_coisas_da_roca.jpg" />
 <title>Coisas da Roça · Gestão</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #FBF8F4;
+    /* Regra 90/9/1: Marfim quente + Carvão suave + 1 único acento Vinho Seco ACR */
+    --bg: #FAF8F5;
     --surface: #FFFFFF;
-    --surface-soft: #F4EFE8;
-    --border: #E8DFD4;
-    --border-strong: #D6C9B9;
-    --ink: #1C1715;
-    --ink-2: #433B37;
-    --muted: #766B64;
-    --acr: #8B1A1A;
-    --acr-deep: #5E1010;
-    --acr-soft: #FDF2F2;
-    --acr-border: #E4B4B4;
-    --gold: #A97222;
-    --gold-soft: #FCF5E8;
-    --gold-border: #E7CF9E;
-    --dark-pill: #261D1B;
-    --green: #166534;
-    --green-soft: #ECFDF3;
-    --green-border: #BBF7D0;
-    --amber: #92400E;
-    --amber-soft: #FEF3C7;
+    --surface-2: #F4F0EA;
+    --border: #E8E2DA;
+    --border-strong: #D7CFC4;
+
+    --ink: #181412;
+    --ink-2: #4A433E;
+    --muted: #7C736C;
+    --muted-2: #A69E96;
+
+    /* Único acento de marca (Vinho Seco ACR — dessaturado e sofisticado) */
+    --accent: #7A1F24;
+    --accent-hover: #5E161A;
+    --accent-soft: #F9F0F0;
+    --accent-border: #DFC0C2;
+
+    /* Semântica ultra-discreta (apenas pontos e textos finos, nunca blocos gritantes) */
+    --ok: #1F5E3B;
+    --ok-soft: #F0F7F2;
+    --warn: #8A5A12;
+    --warn-soft: #FBF5EA;
+
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
   body {
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: #EDE7DF;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #EFEBE5;
     color: var(--ink);
     display: flex;
     justify-content: center;
-    min-height: 100vh;
+    min-height: 100dvh;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -58,47 +62,46 @@
   .app-shell {
     width: 100%;
     max-width: 430px;
-    min-height: 100vh;
+    min-height: 100dvh;
     background: var(--bg);
     position: relative;
     display: flex;
     flex-direction: column;
-    padding-bottom: 84px;
-    box-shadow: 0 0 0 1px rgba(28,23,21,0.06), 0 24px 60px rgba(28,23,21,0.13);
+    padding-bottom: 88px;
+    box-shadow: 0 0 0 1px rgba(24,20,18,0.05), 0 28px 64px rgba(24,20,18,0.10);
   }
 
-  /* ==================== TOPBAR AUTORAL ACR ==================== */
+  /* ==================== TOPBAR ULTRA-LIMPA ==================== */
   .topbar {
     position: sticky;
     top: 0;
     z-index: 30;
-    background: rgba(251, 248, 244, 0.95);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: rgba(250, 248, 245, 0.92);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--border);
-    padding: 11px 16px;
+    padding: 12px 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
   }
-  .topbar-brand {
+  .brand {
     display: flex;
     align-items: center;
     gap: 10px;
     cursor: pointer;
   }
-  .topbar-logo {
-    width: 36px;
-    height: 36px;
+  .brand-logo {
+    width: 32px;
+    height: 32px;
     border-radius: 50%;
     object-fit: cover;
-    border: 2px solid var(--gold-border);
-    box-shadow: 0 2px 6px rgba(139,26,26,0.16);
+    border: 1px solid var(--border-strong);
     background: #FFF;
   }
-  .brand-stack { display: flex; flex-direction: column; }
+  .brand-text { display: flex; flex-direction: column; }
   .brand-name {
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 700;
     color: var(--ink);
     letter-spacing: -0.02em;
@@ -106,73 +109,60 @@
   }
   .brand-sub {
     font-size: 11px;
-    color: var(--acr);
-    font-weight: 600;
-    letter-spacing: 0.01em;
+    color: var(--muted);
+    font-weight: 500;
   }
-  .topbar-right {
-    display: flex;
+
+  .topbar-right { display: flex; align-items: center; gap: 6px; }
+  .live-pill {
+    display: inline-flex;
     align-items: center;
     gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .dot-live {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--ok);
   }
   .icon-btn {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    border: none;
-    background: transparent;
-    color: var(--ink-2);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    position: relative;
+    width: 34px; height: 34px; border-radius: 10px;
+    border: none; background: transparent; color: var(--ink-2);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; position: relative; transition: background 180ms var(--ease);
   }
-  .icon-btn:active { background: var(--surface-soft); }
+  .icon-btn:active { background: var(--surface-2); transform: scale(0.96); }
   .notif-dot {
-    position: absolute;
-    top: 6px;
-    right: 7px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--acr);
-    border: 1.5px solid var(--bg);
+    position: absolute; top: 7px; right: 7px;
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent); border: 1.5px solid var(--bg);
   }
-  .status-chip-top {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    background: var(--green-soft);
-    border: 1px solid var(--green-border);
-    color: var(--green);
-    font-size: 10.5px;
-    font-weight: 700;
-    padding: 4px 9px;
-    border-radius: 999px;
-  }
-  .dot-live { width: 6px; height: 6px; border-radius: 50%; background: #16A34A; }
 
   /* ==================== VIEWS ==================== */
   .view {
     display: none;
     flex-direction: column;
-    padding: 16px 16px 20px 16px;
-    gap: 14px;
-    animation: fadeUp 0.16s ease-out;
+    padding: 18px 18px 24px 18px;
+    gap: 16px;
+    animation: fadeIn 200ms var(--ease);
   }
   .view.active { display: flex; }
-  @keyframes fadeUp {
+  @keyframes fadeIn {
     from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
   }
 
-  .section-head h1 {
+  .page-head h1 {
     font-size: 20px;
     font-weight: 700;
     color: var(--ink);
-    letter-spacing: -0.025em;
-    line-height: 1.2;
+    letter-spacing: -0.028em;
+    line-height: 1.18;
   }
   .meta-line {
     margin-top: 5px;
@@ -184,402 +174,285 @@
     flex-wrap: wrap;
   }
 
-  /* HERO EXECUTIVO ACR (SUTIL, BORDÔ PROFUNDO + DOURADO) */
-  .acr-hero {
-    background: linear-gradient(145deg, #691313 0%, #8B1A1A 55%, #5E1010 100%);
-    color: #FFFDF9;
+  /* ==================== CARD HERO CLARO DE LUXO (SEM BLOCO COLORIDO GRITANTE) ==================== */
+  .hero-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
     border-radius: 18px;
-    padding: 16px 17px;
-    position: relative;
-    overflow: hidden;
-    box-shadow: 0 10px 26px rgba(94, 16, 16, 0.22);
-    border: 1px solid rgba(231, 207, 158, 0.28);
+    padding: 18px 18px 16px 18px;
+    box-shadow: 0 2px 10px rgba(24,20,18,0.035);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
   }
-  .acr-hero::after {
-    content: '';
-    position: absolute;
-    right: -28px;
-    top: -28px;
-    width: 120px;
-    height: 120px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(231,207,158,0.18) 0%, transparent 70%);
-    pointer-events: none;
-  }
-  .hero-top {
+  .hero-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 6px;
   }
-  .hero-eyebrow {
-    font-size: 10.5px;
+  .hero-label {
+    font-size: 11.5px;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #F3DEC0;
+    color: var(--muted);
+    letter-spacing: 0.01em;
   }
-  .hero-pill-gold {
-    background: rgba(252, 245, 232, 0.14);
-    border: 1px solid rgba(231, 207, 158, 0.4);
-    color: #FCE8C5;
-    font-size: 10.5px;
+  .badge-subtle {
+    font-size: 11px;
     font-weight: 600;
-    padding: 2.5px 9px;
+    color: var(--ink-2);
+    background: var(--surface-2);
+    padding: 3px 9px;
     border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .hero-value-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
   }
   .hero-amount {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 27px;
+    font-size: 29px;
     font-weight: 700;
-    letter-spacing: -0.03em;
-    color: #FFFFFF;
-    margin-bottom: 12px;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+    line-height: 1;
   }
-  .hero-metrics {
+  .sparkline { width: 88px; height: 28px; flex-shrink: 0; }
+  .hero-split {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
   }
-  .hero-metric-box {
-    background: rgba(0, 0, 0, 0.18);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 11px;
-    padding: 8px 10px;
-  }
-  .hero-metric-box span { display: block; font-size: 10.5px; color: #EED5B8; }
-  .hero-metric-box strong { font-family: 'JetBrains Mono', monospace; font-size: 13.5px; color: #FFF; font-weight: 700; }
+  .split-col span { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  .split-col strong { font-family: 'JetBrains Mono', monospace; font-size: 13.5px; font-weight: 600; color: var(--ink); }
 
-  /* BARRA DE AÇÕES */
+  /* ==================== BOTÕES REFINADOS ==================== */
   .action-row { display: flex; align-items: center; gap: 8px; }
   .sq-btn {
-    width: 42px;
-    height: 42px;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--ink-2);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    position: relative;
-    flex-shrink: 0;
+    width: 42px; height: 42px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--ink-2); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; position: relative; flex-shrink: 0;
+    transition: all 180ms var(--ease);
   }
-  .sq-btn:active { background: var(--surface-soft); }
+  .sq-btn:active { background: var(--surface-2); transform: scale(0.97); }
   .sq-badge {
-    position: absolute;
-    top: -6px;
-    right: -5px;
-    background: var(--acr);
-    color: #FFF;
-    font-size: 10px;
-    font-weight: 700;
-    min-width: 19px;
-    height: 19px;
-    padding: 0 5px;
-    border-radius: 999px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 2px solid var(--bg);
+    position: absolute; top: -5px; right: -5px;
+    background: var(--accent); color: #FFF; font-size: 10px; font-weight: 700;
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+    display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--bg);
   }
-  .primary-outline-btn {
-    flex: 1;
-    height: 42px;
-    border-radius: 12px;
-    border: 1px solid var(--acr-border);
-    background: var(--acr-soft);
-    color: var(--acr);
-    font-size: 13px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    cursor: pointer;
+  .btn-primary {
+    flex: 1; height: 42px; border-radius: 12px;
+    border: 1px solid var(--accent); background: var(--accent); color: #FFF;
+    font-size: 13px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    cursor: pointer; transition: all 180ms var(--ease);
   }
-  .primary-outline-btn:active { background: #F9E3E3; }
-  .primary-solid-btn {
-    width: 100%;
-    height: 42px;
-    border-radius: 12px;
-    border: none;
-    background: var(--acr);
-    color: #FFF;
-    font-size: 13.5px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    cursor: pointer;
-  }
-  .primary-solid-btn:active { background: var(--acr-deep); }
+  .btn-primary:active { background: var(--accent-hover); transform: scale(0.985); }
 
-  /* SUBTABS & PILLS */
+  .btn-soft {
+    flex: 1; height: 42px; border-radius: 12px;
+    border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent);
+    font-size: 13px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    cursor: pointer; transition: all 180ms var(--ease);
+  }
+  .btn-soft:active { transform: scale(0.985); }
+
+  .btn-ghost {
+    width: 100%; height: 37px; border-radius: 10px;
+    border: 1px solid var(--border); background: #FCFBF9; color: var(--ink);
+    font-size: 12.5px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    cursor: pointer; transition: all 180ms var(--ease);
+  }
+  .btn-ghost:active { background: var(--surface-2); transform: scale(0.985); }
+
+  /* ==================== KPI GRID SÓBRIO ==================== */
+  .kpi-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 13px 14px;
+    cursor: pointer;
+    transition: border-color 180ms var(--ease), transform 180ms var(--ease);
+  }
+  .kpi-box:active { transform: scale(0.985); border-color: var(--border-strong); }
+  .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 500; }
+  .kpi-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px; font-weight: 700; color: var(--ink);
+    margin-top: 5px; letter-spacing: -0.02em;
+  }
+  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  /* ==================== SUBTABS & PILLS ==================== */
   .subtabs {
-    display: flex;
-    align-items: center;
-    gap: 18px;
+    display: flex; align-items: center; gap: 20px;
     border-bottom: 1px solid var(--border);
   }
   .subtab {
-    background: transparent;
-    border: none;
-    padding: 7px 2px 10px 2px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--muted);
-    cursor: pointer;
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
+    background: transparent; border: none; padding: 8px 2px 10px 2px;
+    font-size: 13px; font-weight: 500; color: var(--muted);
+    cursor: pointer; position: relative; display: inline-flex; align-items: center; gap: 5px;
   }
   .subtab.active { color: var(--ink); font-weight: 600; }
   .subtab.active::after {
-    content: '';
-    position: absolute;
-    left: 0; right: 0; bottom: -1px;
-    height: 2px;
-    background: var(--acr);
-    border-radius: 2px;
+    content: ''; position: absolute; left: 0; right: 0; bottom: -1px;
+    height: 2px; background: var(--accent); border-radius: 2px;
   }
-  .subtab .cnt { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted); }
-  .subtab.active .cnt { color: var(--acr); font-weight: 700; }
+  .subtab .cnt { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted-2); }
+  .subtab.active .cnt { color: var(--ink); }
 
-  .pills-row {
-    display: flex;
-    gap: 7px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
+  .pills-row { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; }
   .pills-row::-webkit-scrollbar { display: none; }
   .pill {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--ink-2);
-    border-radius: 999px;
-    padding: 6px 12px;
-    font-size: 12px;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--ink-2);
+    border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 500;
+    white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: all 160ms var(--ease);
   }
-  .pill .cnt { font-family: 'JetBrains Mono', monospace; font-size: 11px; opacity: 0.72; }
-  .pill.active {
-    background: var(--dark-pill);
-    border-color: var(--dark-pill);
-    color: #FFFFFF;
-    font-weight: 600;
-  }
+  .pill.active { background: var(--ink); border-color: var(--ink); color: #FFF; font-weight: 600; }
 
-  /* BUSCA */
-  .search-row { display: flex; gap: 8px; }
+  /* ==================== SEARCH ==================== */
   .search-box {
-    flex: 1;
-    height: 40px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 0 12px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--muted);
+    height: 40px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 0 12px; display: flex; align-items: center; gap: 8px; color: var(--muted);
   }
   .search-box input {
     border: none; outline: none; background: transparent; width: 100%;
     font-size: 13px; color: var(--ink); font-family: inherit;
   }
 
-  /* CARDS EDITORIAIS ACR */
+  /* ==================== CARDS EDITORIAIS ==================== */
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 16px;
-    padding: 14px 15px;
-    box-shadow: 0 1px 2px rgba(28,23,21,0.03);
+    padding: 15px 16px;
+    box-shadow: 0 1px 2px rgba(24,20,18,0.025);
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: 10px;
   }
-  .card-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .meta-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    background: var(--surface-soft);
-    border: 1px solid var(--border);
-    padding: 2.5px 8px;
-    border-radius: 999px;
-    color: var(--ink-2);
-    font-size: 11px;
-    font-weight: 600;
-  }
-  .dot-acr { width: 6px; height: 6px; border-radius: 50%; background: var(--acr); }
-  .dot-gold { width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
-  .dot-green { width: 6px; height: 6px; border-radius: 50%; background: #16A34A; }
-  .amount {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--ink);
-  }
+  .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .meta-text { font-size: 11.5px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .dot-subtle { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .amount { font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 700; color: var(--ink); }
   .card-name { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.3; }
-  .card-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
-  .tags-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .tag-neutral { background: var(--surface-soft); color: var(--ink-2); font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 6px; }
-  .tag-gold { background: var(--gold-soft); border: 1px solid var(--gold-border); color: var(--gold); font-size: 11px; font-weight: 600; padding: 2.5px 8px; border-radius: 6px; }
-  .tag-ok { background: var(--green-soft); color: var(--green); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
-  .tag-acr { background: var(--acr-soft); color: var(--acr); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
-  .tag-warn { background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
+  .card-sub { font-size: 12px; color: var(--muted); line-height: 1.45; }
 
-  .card-full-btn {
-    width: 100%;
-    height: 36px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: #FCF9F6;
-    color: var(--ink);
-    font-size: 12.5px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    cursor: pointer;
+  .tags-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tag {
+    background: var(--surface-2); color: var(--ink-2);
+    font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 6px;
   }
-  .card-full-btn:active { background: var(--surface-soft); }
+  .tag-ok { background: var(--ok-soft); color: var(--ok); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
+  .tag-warn { background: var(--warn-soft); color: var(--warn); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
+  .tag-accent { background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
 
   .inline-input, .inline-select {
-    width: 100%;
-    height: 39px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    padding: 0 11px;
-    font-size: 13px;
-    color: var(--ink);
-    font-family: inherit;
-    outline: none;
+    width: 100%; height: 39px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface);
+    padding: 0 11px; font-size: 13px; color: var(--ink); font-family: inherit; outline: none;
   }
-  .inline-input:focus, .inline-select:focus { border-color: var(--acr-border); }
+  .inline-input:focus, .inline-select:focus { border-color: var(--border-strong); }
 
-  .card-actions-3 { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 7px; }
-  .card-actions-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .actions-3 { display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 7px; }
+  .actions-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .mini-btn {
-    height: 36px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    cursor: pointer;
+    height: 36px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    cursor: pointer; transition: all 160ms var(--ease);
   }
-  .mini-btn.gold { background: var(--gold-soft); border-color: var(--gold-border); color: var(--gold); }
-  .mini-btn.acr { background: var(--acr); border-color: var(--acr); color: #FFF; }
-  .mini-btn.approved { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+  .mini-btn:active { background: var(--surface-2); transform: scale(0.98); }
+  .mini-btn.accent { background: var(--accent); border-color: var(--accent); color: #FFF; }
+  .mini-btn.done { background: var(--ok-soft); border-color: transparent; color: var(--ok); }
 
-  /* KPI 2 COLUNAS */
-  .kpi-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .kpi-box {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 12px 13px;
+  /* ==================== LISTA OPERACIONAL / COMANDOS ==================== */
+  .list-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 0; border-bottom: 1px solid var(--surface-2); font-size: 12.5px;
   }
-  .kpi-label { font-size: 11px; color: var(--muted); font-weight: 500; }
-  .kpi-val { font-family: 'JetBrains Mono', monospace; font-size: 17.5px; font-weight: 700; color: var(--ink); margin-top: 3px; }
-  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .list-row:last-child { border-bottom: none; padding-bottom: 0; }
+  .list-row:first-child { padding-top: 2px; }
 
-  /* COMANDOS WHATSAPP */
   .cmd-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 12px 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    padding: 13px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
   }
   .cmd-left { display: flex; align-items: center; gap: 11px; }
   .cmd-ico {
-    width: 38px; height: 38px; border-radius: 11px;
-    background: var(--acr-soft); border: 1px solid var(--acr-border); color: var(--acr);
+    width: 36px; height: 36px; border-radius: 10px;
+    background: var(--surface-2); color: var(--ink-2);
     display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
-  .cmd-ico.gold { background: var(--gold-soft); border-color: var(--gold-border); color: var(--gold); }
-  .cmd-ico.green { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
+  .cmd-ico.accent { background: var(--accent-soft); color: var(--accent); }
   .cmd-title { font-size: 13px; font-weight: 600; color: var(--ink); }
   .cmd-desc { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
   .cmd-btn {
     height: 33px; padding: 0 12px; border-radius: 9px;
     border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
     font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: all 160ms var(--ease);
   }
-  .cmd-btn.acr { background: var(--acr); border-color: var(--acr); color: #FFF; }
+  .cmd-btn:active { transform: scale(0.97); }
+  .cmd-btn.accent { background: var(--accent); border-color: var(--accent); color: #FFF; }
 
-  /* BOTTOM NAV */
+  /* ==================== BOTTOM NAV ==================== */
   .bottom-nav {
-    position: fixed;
-    bottom: 0; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 0; left: 50%; transform: translateX(-50%);
     width: 100%; max-width: 430px;
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(12px);
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(14px);
     border-top: 1px solid var(--border);
     display: grid; grid-template-columns: repeat(5, 1fr);
-    padding: 7px 6px 11px 6px;
-    z-index: 40;
+    padding: 7px 6px 12px 6px; z-index: 40;
   }
   .nav-item {
     border: none; background: transparent;
     display: flex; flex-direction: column; align-items: center; gap: 3px;
     cursor: pointer; color: var(--muted); font-size: 10.5px; font-weight: 500; padding: 2px 0;
   }
-  .nav-icon-wrap {
-    width: 46px; height: 29px; border-radius: 10px;
+  .nav-ico {
+    width: 44px; height: 28px; border-radius: 9px;
     display: inline-flex; align-items: center; justify-content: center;
+    transition: background 180ms var(--ease), color 180ms var(--ease);
   }
-  .nav-item.active { color: var(--acr); font-weight: 600; }
-  .nav-item.active .nav-icon-wrap { background: var(--acr-soft); color: var(--acr); }
+  .nav-item.active { color: var(--accent); font-weight: 600; }
+  .nav-item.active .nav-ico { background: var(--accent-soft); color: var(--accent); }
 
-  /* MODAL SHEET */
+  /* ==================== MODAL SHEET ==================== */
   .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(28,23,21,0.45);
+    position: fixed; inset: 0; background: rgba(24,20,18,0.42);
     backdrop-filter: blur(3px); display: none; align-items: flex-end; justify-content: center; z-index: 60;
   }
   .modal-backdrop.open { display: flex; }
   .modal-sheet {
     width: 100%; max-width: 430px; background: var(--surface);
-    border-radius: 20px 20px 0 0; padding: 16px 18px 26px 18px;
-    display: flex; flex-direction: column; gap: 12px; max-height: 88vh; overflow-y: auto;
+    border-radius: 20px 20px 0 0; padding: 14px 18px 26px 18px;
+    display: flex; flex-direction: column; gap: 12px; max-height: 88dvh; overflow-y: auto;
   }
-  .sheet-handle { width: 38px; height: 4px; border-radius: 99px; background: var(--border-strong); margin: 0 auto 2px auto; }
+  .sheet-handle { width: 36px; height: 4px; border-radius: 99px; background: var(--border-strong); margin: 0 auto 2px auto; }
   .sheet-head { display: flex; align-items: center; justify-content: space-between; }
   .sheet-head h3 { font-size: 15.5px; font-weight: 700; color: var(--ink); }
 
-  /* TOAST */
+  /* ==================== TOAST ==================== */
   .toast {
-    position: fixed; top: 68px; left: 50%; transform: translateX(-50%) translateY(-10px);
-    background: #261D1B; color: #FBF8F4; padding: 10px 15px; border-radius: 12px;
-    font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 28px rgba(0,0,0,0.22);
-    opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 80; max-width: 90%; text-align: center;
+    position: fixed; top: 66px; left: 50%; transform: translateX(-50%) translateY(-10px);
+    background: var(--ink); color: var(--bg); padding: 10px 15px; border-radius: 12px;
+    font-size: 12.5px; font-weight: 500; box-shadow: 0 12px 28px rgba(24,20,18,0.2);
+    opacity: 0; pointer-events: none; transition: all 200ms var(--ease); z-index: 80;
+    max-width: 90%; text-align: center;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 </style>
@@ -588,108 +461,114 @@
 <div class="app-shell">
   <div class="toast" id="toast"></div>
 
-  <!-- TOPBAR AUTORAL COISAS DA ROÇA -->
+  <!-- TOPBAR SÓBRIA E ELEGANTE COM LOGO ACR -->
   <header class="topbar">
-    <div class="topbar-brand" onclick="mudarView('resumo')">
-      <img class="topbar-logo" src="/assets/logo_coisas_da_roca.jpg" alt="Coisas da Roça" />
-      <div class="brand-stack">
+    <div class="brand" onclick="mudarView('resumo')">
+      <img class="brand-logo" src="/assets/logo_coisas_da_roca.jpg" alt="Coisas da Roça" />
+      <div class="brand-text">
         <span class="brand-name">Coisas da Roça</span>
-        <span class="brand-sub" id="topbarSub">Painel do Proprietário · Diogo</span>
+        <span class="brand-sub" id="topbarSub">Visão geral · Diogo</span>
       </div>
     </div>
     <div class="topbar-right">
-      <span class="status-chip-top"><span class="dot-live"></span>Loja Online</span>
-      <button class="icon-btn" onclick="mostrarToast('3 contas vencem esta semana · Encarte 14h00 pronto')" aria-label="Alertas">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span class="live-pill"><span class="dot-live"></span>Online</span>
+      <button class="icon-btn" onclick="mostrarToast('3 contas vencem esta semana · Encarte 14h00 pronto')" aria-label="Notificações">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         <span class="notif-dot"></span>
       </button>
     </div>
   </header>
 
-  <!-- ==================== ABA 1: RESUMO DO AÇOUGUE ==================== -->
+  <!-- ==================== ABA 1: RESUMO ==================== -->
   <section class="view active" id="view-resumo">
-    <div class="acr-hero">
-      <div class="hero-top">
-        <span class="hero-eyebrow">Lucro Real · Dezembro/2026</span>
-        <span class="hero-pill-gold">Caixa Saudável</span>
+    <div class="hero-card">
+      <div class="hero-head">
+        <span class="hero-label">Saldo operacional · Dezembro</span>
+        <span class="badge-subtle"><span class="dot-live"></span>Lucro Real</span>
       </div>
-      <div class="hero-amount" id="heroSaldo">R$ 18.420,00</div>
-      <div class="hero-metrics">
-        <div class="hero-metric-box">
+      <div class="hero-value-row">
+        <div class="hero-amount" id="heroSaldo">R$ 18.420,00</div>
+        <svg class="sparkline" viewBox="0 0 88 28" fill="none">
+          <path d="M2 22 L16 19 L30 20 L44 13 L58 15 L72 8 L86 4" stroke="#7A1F24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="86" cy="4" r="2.5" fill="#7A1F24"/>
+        </svg>
+      </div>
+      <div class="hero-split">
+        <div class="split-col">
           <span>Entradas (Pix + Balcão)</span>
-          <strong id="heroEntradas">+ R$ 46.850,00</strong>
+          <strong id="heroEntradas">R$ 46.850,00</strong>
         </div>
-        <div class="hero-metric-box">
-          <span>Notas &amp; Fornecedores</span>
-          <strong id="heroSaidas">- R$ 28.430,00</strong>
+        <div class="split-col">
+          <span>Notas e fornecedores</span>
+          <strong id="heroSaidas">R$ 28.430,00</strong>
         </div>
       </div>
     </div>
 
     <div class="action-row">
-      <button class="primary-outline-btn" onclick="abrirModalScanner()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        <span>Escanear Nota / Pix</span>
+      <button class="btn-primary" onclick="abrirModalScanner()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>Escanear nota ou Pix</span>
       </button>
       <button class="sq-btn" style="width:auto; padding:0 13px; gap:6px; font-size:12.5px; font-weight:600;" onclick="mudarView('zap')">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-        <span>Zap</span>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        <span>Comandos</span>
       </button>
     </div>
 
     <div class="kpi-2">
-      <div class="kpi-box" onclick="mudarView('pedidos')" style="cursor:pointer;">
-        <div class="kpi-label">Comandas Impressas</div>
+      <div class="kpi-box" onclick="mudarView('pedidos')">
+        <div class="kpi-label">Comandas na semana</div>
         <div class="kpi-val">101</div>
-        <div class="kpi-sub" style="color:var(--green); font-weight:600;">100% entregues · 3,8s</div>
+        <div class="kpi-sub">100% impressas · 3,8s</div>
       </div>
-      <div class="kpi-box" onclick="mudarView('notas')" style="cursor:pointer;">
-        <div class="kpi-label">Crédito Lucro Real</div>
-        <div class="kpi-val" id="kpiNotasQtd">34 notas</div>
-        <div class="kpi-sub" style="color:var(--gold); font-weight:600;">Pronto p/ Contador</div>
+      <div class="kpi-box" onclick="mudarView('notas')">
+        <div class="kpi-label">Notas Lucro Real</div>
+        <div class="kpi-val" id="kpiNotasQtd">34</div>
+        <div class="kpi-sub">Crédito pronto p/ contador</div>
       </div>
-      <div class="kpi-box" onclick="mudarView('zap')" style="cursor:pointer;">
+      <div class="kpi-box" onclick="mudarView('zap')">
         <div class="kpi-label">Encarte de Natal</div>
         <div class="kpi-val">11 vendas</div>
         <div class="kpi-sub">246 envios · 3,7% conv.</div>
       </div>
-      <div class="kpi-box" onclick="mudarView('pedidos')" style="cursor:pointer;">
-        <div class="kpi-label">Endereços Salvos</div>
+      <div class="kpi-box" onclick="mudarView('pedidos')">
+        <div class="kpi-label">Endereços salvos</div>
         <div class="kpi-val">79</div>
-        <div class="kpi-sub">+68% na memória Redis</div>
+        <div class="kpi-sub">Memória automática ativa</div>
       </div>
     </div>
 
     <div class="card">
       <div class="card-top">
-        <div class="card-name">Radar do Balcão &amp; Infraestrutura</div>
-        <span class="tag-ok">Sem alertas</span>
+        <div class="card-name">Operação do balcão</div>
+        <span class="meta-text"><span class="dot-live"></span>Estável</span>
       </div>
-      <div style="display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
-        <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--surface-soft); padding-bottom:7px;">
-          <span style="color:var(--muted);">Impressora Térmica (MP-100S TH)</span>
-          <strong class="mono" style="color:var(--green);">ONLINE · Alerta 20m</strong>
+      <div>
+        <div class="list-row">
+          <span style="color:var(--muted);">Impressora térmica (MP-100S)</span>
+          <strong class="mono">Online · alerta 20m</strong>
         </div>
-        <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--surface-soft); padding-bottom:7px;">
-          <span style="color:var(--muted);">IA de Áudios (Gemini + Groq)</span>
-          <strong class="mono" style="color:var(--green);">3 camadas · R$ 0</strong>
+        <div class="list-row">
+          <span style="color:var(--muted);">Leitura de áudios (IA)</span>
+          <strong class="mono">3 camadas · R$ 0</strong>
         </div>
-        <div style="display:flex; justify-content:space-between;">
-          <span style="color:var(--muted);">Próximo Lote Encarte Natal</span>
-          <strong class="mono" style="color:var(--acr);">Hoje · 14h00</strong>
+        <div class="list-row">
+          <span style="color:var(--muted);">Próximo lote do encarte</span>
+          <strong class="mono" style="color:var(--accent);">Hoje · 14h00</strong>
         </div>
       </div>
-      <button class="card-full-btn" onclick="exportarContador()">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span>Baixar Fechamento Lucro Real (Contador)</span>
+      <button class="btn-ghost" onclick="exportarContador()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>Exportar fechamento para o contador</span>
       </button>
     </div>
   </section>
 
-  <!-- ==================== ABA 2: PEDIDOS & PIX DELIVERY ==================== -->
+  <!-- ==================== ABA 2: PIX & DELIVERY ==================== -->
   <section class="view" id="view-pedidos">
-    <div class="section-head">
-      <h1>Delivery &amp; Comprovantes PIX</h1>
+    <div class="page-head">
+      <h1>Delivery e comprovantes Pix</h1>
       <div class="meta-line">
         <span class="mono">DEZ/2026</span>
         <span>·</span>
@@ -700,115 +579,114 @@
     </div>
 
     <div class="action-row">
-      <button class="sq-btn" onclick="mostrarToast('Atualizado com a fila da impressora térmica')">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+      <button class="sq-btn" onclick="mostrarToast('Fila sincronizada com o caixa')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
       </button>
-      <button class="primary-outline-btn" onclick="abrirModalScanner()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span>Subir Comprovante PIX</span>
+      <button class="btn-soft" onclick="abrirModalScanner()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Subir comprovante Pix</span>
       </button>
     </div>
 
     <div class="subtabs">
-      <button class="subtab active" id="pixTabPend" onclick="setPixTab('pendente')">A Conferir <span class="cnt" id="cntPixPend">5</span></button>
+      <button class="subtab active" id="pixTabPend" onclick="setPixTab('pendente')">A conferir <span class="cnt" id="cntPixPend">5</span></button>
       <button class="subtab" id="pixTabAprov" onclick="setPixTab('aprovado')">Conferidos <span class="cnt" id="cntPixAprov">2</span></button>
       <button class="subtab" id="pixTabTodos" onclick="setPixTab('todos')">Todos <span class="cnt" id="cntPixTodos">7</span></button>
     </div>
 
     <div class="pills-row">
-      <button class="pill active" onclick="setPixFiltro('TODOS', this)">Todos <span class="cnt" id="pillTodos">7</span></button>
+      <button class="pill active" onclick="setPixFiltro('TODOS', this)">Todos</button>
       <button class="pill" onclick="setPixFiltro('ITAÚ', this)">Itaú</button>
       <button class="pill" onclick="setPixFiltro('SANTANDER', this)">Santander</button>
       <button class="pill" onclick="setPixFiltro('SEM_COMP', this)">Sem comprovante</button>
     </div>
 
-    <div id="pixList" style="display:flex; flex-direction:column; gap:11px;"></div>
+    <div id="pixList" style="display:flex; flex-direction:column; gap:10px;"></div>
   </section>
 
-  <!-- ==================== ABA 3: NOTAS & BOLETOS (LUCRO REAL) ==================== -->
+  <!-- ==================== ABA 3: NOTAS & FORNECEDORES (LUCRO REAL) ==================== -->
   <section class="view" id="view-notas">
-    <div class="section-head">
-      <h1>Fornecedores &amp; Notas · Lucro Real</h1>
+    <div class="page-head">
+      <h1>Fornecedores e notas fiscais</h1>
       <div class="meta-line">
-        <span class="tag-gold">Crédito Fiscal Ativo</span>
+        <span>Regime Lucro Real</span>
+        <span>·</span>
         <span id="saidasMetaQtd">4 lançamentos</span>
       </div>
     </div>
 
     <div class="action-row">
-      <button class="sq-btn" onclick="exportarContador()" title="Exportar p/ Contador">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <button class="sq-btn" onclick="exportarContador()" title="Baixar para contador">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span class="sq-badge" id="badgeSaidas">3</span>
       </button>
-      <button class="primary-outline-btn" onclick="abrirModalScanner()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        <span>Escanear Nota / Boleto</span>
+      <button class="btn-soft" onclick="abrirModalScanner()">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>Escanear nota ou boleto</span>
       </button>
     </div>
 
     <div class="subtabs">
       <button class="subtab active" id="saiTabTrab" onclick="setSaidaTab('trabalho')">Pendentes <span class="cnt" id="cntSaiTrab">3</span></button>
-      <button class="subtab" id="saiTabPagar" onclick="setSaidaTab('apagar')">A Pagar <span class="cnt" id="cntSaiPagar">2</span></button>
-      <button class="subtab" id="saiTabAud" onclick="setSaidaTab('aprovado')">Contador <span class="cnt" id="cntSaiAud">1</span></button>
+      <button class="subtab" id="saiTabPagar" onclick="setSaidaTab('apagar')">A pagar <span class="cnt" id="cntSaiPagar">2</span></button>
+      <button class="subtab" id="saiTabAud" onclick="setSaidaTab('aprovado')">No contador <span class="cnt" id="cntSaiAud">1</span></button>
     </div>
 
-    <div class="search-row">
-      <div class="search-box">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input id="buscaSaida" placeholder="Buscar frigorífico, fornecedor ou NF..." oninput="renderSaidas()" />
-      </div>
+    <div class="search-box">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="buscaSaida" placeholder="Buscar frigorífico, fornecedor ou NF..." oninput="renderSaidas()" />
     </div>
 
-    <div id="saidasList" style="display:flex; flex-direction:column; gap:12px;"></div>
+    <div id="saidasList" style="display:flex; flex-direction:column; gap:11px;"></div>
   </section>
 
-  <!-- ==================== ABA 4: CENTRAL WHATSAPP & CAMPANHAS ==================== -->
+  <!-- ==================== ABA 4: CENTRAL WHATSAPP ==================== -->
   <section class="view" id="view-zap">
-    <div class="section-head">
-      <h1>Central WhatsApp · Comandos</h1>
+    <div class="page-head">
+      <h1>Central WhatsApp da loja</h1>
       <div class="meta-line">
-        <span class="dot-green"></span>
+        <span class="dot-live"></span>
         <span>(22) 99762-1921</span>
         <span>·</span>
-        <span class="mono">1.820 clientes na base</span>
+        <span class="mono">1.820 clientes</span>
       </div>
     </div>
 
-    <div class="card" style="background: var(--acr-soft); border-color: var(--acr-border);">
+    <div class="card">
       <div class="card-top">
-        <span class="tag-acr">TRANSMISSÃO PROGRAMADA</span>
-        <span class="mono" style="font-size:12px; font-weight:700; color:var(--acr);">Hoje · 14h00</span>
+        <span class="tag-accent">Encarte programado</span>
+        <span class="mono" style="font-size:12px; font-weight:600; color:var(--ink-2);">Hoje · 14h00</span>
       </div>
-      <div class="card-name">Encarte Natal de Ofertas (12 páginas)</div>
-      <div class="card-sub">246 enviados na sexta → 23 respostas e 11 pedidos diretos (0 bloqueios). Próximo lote anti-ban sai às 14h00.</div>
-      <div class="card-actions-2">
-        <button class="mini-btn" onclick="executarComandoWpp('#programar_disparo status')">Ver Progresso</button>
-        <button class="mini-btn gold" onclick="executarComandoWpp('#parar_disparo')">Pausar Lote</button>
+      <div class="card-name">Natal de Ofertas (12 páginas)</div>
+      <div class="card-sub">246 envios na sexta geraram 23 respostas e 11 pedidos diretos, com zero bloqueios. Próximo lote anti-ban inicia às 14h00.</div>
+      <div class="actions-2">
+        <button class="mini-btn" onclick="executarComandoWpp('#programar_disparo status')">Ver progresso</button>
+        <button class="mini-btn" onclick="executarComandoWpp('#parar_disparo')">Pausar lote</button>
       </div>
     </div>
 
     <div style="display:flex; flex-direction:column; gap:9px;">
       <div class="cmd-card">
         <div class="cmd-left">
-          <div class="cmd-ico">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+          <div class="cmd-ico accent">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
           </div>
           <div>
-            <div class="cmd-title">Disparar Vídeo / Oferta</div>
-            <div class="cmd-desc">Transmissão anti-ban + Status 24h</div>
+            <div class="cmd-title">Disparar vídeo ou oferta</div>
+            <div class="cmd-desc">Transmissão anti-ban e Status 24h</div>
           </div>
         </div>
-        <button class="cmd-btn acr" onclick="abrirModalDisparo()">Criar</button>
+        <button class="cmd-btn accent" onclick="abrirModalDisparo()">Criar</button>
       </div>
 
       <div class="cmd-card">
         <div class="cmd-left">
-          <div class="cmd-ico gold">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <div class="cmd-ico">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           </div>
           <div>
-            <div class="cmd-title">Métricas ao Vivo no Zap</div>
-            <div class="cmd-desc">Aciona <span class="mono">#metricas</span> imediatamente</div>
+            <div class="cmd-title">Métricas do dia</div>
+            <div class="cmd-desc">Envia <span class="mono">#metricas</span> no WhatsApp</div>
           </div>
         </div>
         <button class="cmd-btn" onclick="executarComandoWpp('#metricas')">Enviar</button>
@@ -816,11 +694,11 @@
 
       <div class="cmd-card">
         <div class="cmd-left">
-          <div class="cmd-ico green">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <div class="cmd-ico">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
           </div>
           <div>
-            <div class="cmd-title">Fechamento na Impressora</div>
+            <div class="cmd-title">Fechamento na impressora</div>
             <div class="cmd-desc">Imprime <span class="mono">#fechamento</span> na MP-100S</div>
           </div>
         </div>
@@ -830,11 +708,11 @@
       <div class="cmd-card">
         <div class="cmd-left">
           <div class="cmd-ico">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
           </div>
           <div>
-            <div class="cmd-title" id="roboStatusTitle">Saudação Automática: ATIVA</div>
-            <div class="cmd-desc">Controla <span class="mono">#pausar</span> / <span class="mono">#ativar</span></div>
+            <div class="cmd-title" id="roboStatusTitle">Saudação automática ativa</div>
+            <div class="cmd-desc">Alterna <span class="mono">#pausar</span> e <span class="mono">#ativar</span></div>
           </div>
         </div>
         <button class="cmd-btn" id="btnToggleRobo" onclick="toggleRobo()">Pausar</button>
@@ -844,96 +722,94 @@
 
   <!-- ==================== ABA 5: DESOSSA & MARGEM ==================== -->
   <section class="view" id="view-desossa">
-    <div class="section-head">
-      <h1>Desossa, Quebra &amp; Margem</h1>
+    <div class="page-head">
+      <h1>Desossa, quebra e margem</h1>
       <div class="meta-line">
-        <span>Precificação Real do Açougue</span>
-        <span>·</span>
-        <span>Limpeza de Aparas</span>
+        <span>Cálculo real pós-limpeza de aparas</span>
       </div>
     </div>
 
     <div class="card">
       <div class="card-top">
-        <div class="card-name">Calculadora de Rendimento por Corte</div>
-        <span class="tag-gold">Toledo / Balcão</span>
+        <div class="card-name">Precificação por corte</div>
+        <span class="tag">Balança Toledo</span>
       </div>
 
       <select class="inline-select" id="corteSelect" onchange="carregarCortePreset()">
-        <option value="patinho">Patinho Bovino (Quebra média 18%)</option>
-        <option value="alcatra">Alcatra Completa (Quebra média 22%)</option>
-        <option value="contra">Contra Filé (Quebra média 15%)</option>
-        <option value="costela">Costela Bovina (Quebra média 25%)</option>
-        <option value="picanha">Picanha (Quebra média 10%)</option>
+        <option value="patinho">Patinho bovino (quebra média 18%)</option>
+        <option value="alcatra">Alcatra completa (quebra média 22%)</option>
+        <option value="contra">Contra filé (quebra média 15%)</option>
+        <option value="costela">Costela bovina (quebra média 25%)</option>
+        <option value="picanha">Picanha (quebra média 10%)</option>
       </select>
 
       <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
         <div>
-          <label style="font-size:10.5px; color:var(--muted); font-weight:600;">Frigorífico (R$)</label>
+          <label style="font-size:11px; color:var(--muted); font-weight:500; display:block; margin-bottom:4px;">Compra (R$)</label>
           <input class="inline-input mono" id="custoKg" type="number" step="0.10" value="32.50" oninput="calcQuebra()" />
         </div>
         <div>
-          <label style="font-size:10.5px; color:var(--muted); font-weight:600;">Quebra (%)</label>
+          <label style="font-size:11px; color:var(--muted); font-weight:500; display:block; margin-bottom:4px;">Quebra (%)</label>
           <input class="inline-input mono" id="quebraPct" type="number" value="18" oninput="calcQuebra()" />
         </div>
         <div>
-          <label style="font-size:10.5px; color:var(--muted); font-weight:600;">Margem (%)</label>
+          <label style="font-size:11px; color:var(--muted); font-weight:500; display:block; margin-bottom:4px;">Margem (%)</label>
           <input class="inline-input mono" id="margemPct" type="number" value="35" oninput="calcQuebra()" />
         </div>
       </div>
 
-      <div style="background:var(--surface-soft); border:1px solid var(--border); border-radius:12px; padding:13px; display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div style="background:var(--surface-2); border-radius:12px; padding:14px; display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>
-          <div style="font-size:11px; color:var(--muted);">Custo Real pós-limpeza</div>
-          <div class="mono" id="resCustoReal" style="font-size:18px; font-weight:700; color:var(--ink);">R$ 39,63</div>
+          <div style="font-size:11px; color:var(--muted);">Custo real pós-limpeza</div>
+          <div class="mono" id="resCustoReal" style="font-size:18px; font-weight:700; color:var(--ink); margin-top:3px;">R$ 39,63</div>
         </div>
         <div>
-          <div style="font-size:11px; color:var(--muted);">Preço Sugerido Balcão</div>
-          <div class="mono" id="resPrecoVenda" style="font-size:18px; font-weight:700; color:var(--acr);">R$ 53,50</div>
+          <div style="font-size:11px; color:var(--muted);">Preço sugerido balcão</div>
+          <div class="mono" id="resPrecoVenda" style="font-size:18px; font-weight:700; color:var(--accent); margin-top:3px;">R$ 53,50</div>
         </div>
-        <div style="grid-column:1/-1; border-top:1px solid var(--border); padding-top:8px; display:flex; justify-content:space-between; font-size:12.5px;">
-          <span style="color:var(--muted);">Lucro Bruto Real por kg</span>
-          <strong class="mono" id="resLucroKg" style="color:var(--green);">+ R$ 13,87</strong>
+        <div style="grid-column:1/-1; border-top:1px solid var(--border); padding-top:9px; display:flex; justify-content:space-between; font-size:12.5px;">
+          <span style="color:var(--muted);">Lucro bruto por kg</span>
+          <strong class="mono" id="resLucroKg" style="color:var(--ok);">+ R$ 13,87</strong>
         </div>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-name">Pacote Mensal do Contador (Lucro Real)</div>
-      <div class="card-sub">Exporta notas fiscais de frigorífico, despesas dedutíveis e entradas Pix conciliadas em um único arquivo pronto para enviar ao contador.</div>
-      <button class="primary-solid-btn" onclick="exportarContador()">Baixar Planilha Dezembro/2026 (.csv)</button>
+      <div class="card-name">Pacote mensal do contador</div>
+      <div class="card-sub">Consolida notas fiscais de frigorífico, despesas dedutíveis e comprovantes Pix conciliados em arquivo pronto para o Lucro Real.</div>
+      <button class="btn-primary" style="width:100%;" onclick="exportarContador()">Baixar planilha Dezembro/2026</button>
     </div>
   </section>
 
-  <!-- ==================== BOTTOM NAV (5 ABAS AUTORAIS ACR) ==================== -->
+  <!-- ==================== BOTTOM NAV ==================== -->
   <nav class="bottom-nav">
     <button class="nav-item active" id="nav-resumo" onclick="mudarView('resumo')">
-      <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span class="nav-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
       </span>
       <span>Resumo</span>
     </button>
     <button class="nav-item" id="nav-pedidos" onclick="mudarView('pedidos')">
-      <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+      <span class="nav-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
       </span>
-      <span>PIX</span>
+      <span>Pix</span>
     </button>
     <button class="nav-item" id="nav-notas" onclick="mudarView('notas')">
-      <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <span class="nav-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
       </span>
       <span>Notas</span>
     </button>
     <button class="nav-item" id="nav-zap" onclick="mudarView('zap')">
-      <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+      <span class="nav-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
       </span>
       <span>Zap</span>
     </button>
     <button class="nav-item" id="nav-desossa" onclick="mudarView('desossa')">
-      <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
+      <span class="nav-ico">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
       </span>
       <span>Margem</span>
     </button>
@@ -945,16 +821,16 @@
   <div class="modal-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head">
-      <h3>Escâner IA · Coisas da Roça</h3>
+      <h3>Escanear documento com IA</h3>
       <button class="icon-btn" onclick="fecharModais()">✕</button>
     </div>
-    <p style="font-size:12.5px; color:var(--muted);">Fotografe a nota do frigorífico, boleto ou comprovante Pix. A IA lê tudo e classifica automaticamente para o Lucro Real.</p>
-    <input type="file" accept="image/*" capture="environment" id="camInput" style="display:none" onchange="simularOCR('FRIGORÍFICO CAMPO VERDE (CÂMERA)', 2840.00, 'SAIDA', 'Açougue / Compra de Carnes', 'ITAÚ')" />
-    <button class="primary-solid-btn" onclick="document.getElementById('camInput').click()">Abrir Câmera do Celular</button>
+    <p style="font-size:12.5px; color:var(--muted); line-height:1.45;">Fotografe a nota do frigorífico, boleto ou comprovante Pix. Os dados são extraídos e organizados para o Lucro Real.</p>
+    <input type="file" accept="image/*" capture="environment" id="camInput" style="display:none" onchange="simularOCR('Frigorífico Campo Verde (Câmera)', 2840.00, 'SAIDA', 'Açougue / Compra de Carnes', 'ITAÚ')" />
+    <button class="btn-primary" style="width:100%;" onclick="document.getElementById('camInput').click()">Abrir câmera do celular</button>
     <div style="display:flex; flex-direction:column; gap:7px;">
-      <button class="card-full-btn" onclick="simularOCR('FRIGORÍFICO BOI BOM LTDA', 4890.00, 'SAIDA', 'Açougue / Compra de Carnes', 'ITAÚ')">Simular: Nota Frigorífico Boi Bom (R$ 4.890,00)</button>
-      <button class="card-full-btn" onclick="simularOCR('CASA DAS EMBALAGENS MACAÉ', 620.50, 'SAIDA', 'Insumos &amp; Embalagens', 'SANTANDER')">Simular: Boleto Embalagens (R$ 620,50)</button>
-      <button class="card-full-btn" onclick="simularOCR('Maria Inês Barcelos · Imbetiba', 289.90, 'ENTRADA', 'Delivery Pix', 'ITAÚ')">Simular: Comprovante Pix Cliente (+ R$ 289,90)</button>
+      <button class="btn-ghost" onclick="simularOCR('FRIGORÍFICO BOI BOM LTDA', 4890.00, 'SAIDA', 'Açougue / Compra de Carnes', 'ITAÚ')">Simular nota Frigorífico Boi Bom · R$ 4.890,00</button>
+      <button class="btn-ghost" onclick="simularOCR('CASA DAS EMBALAGENS MACAÉ', 620.50, 'SAIDA', 'Insumos &amp; Embalagens', 'SANTANDER')">Simular boleto Embalagens · R$ 620,50</button>
+      <button class="btn-ghost" onclick="simularOCR('Maria Inês Barcelos · Imbetiba', 289.90, 'ENTRADA', 'Delivery Pix', 'ITAÚ')">Simular comprovante Pix cliente · R$ 289,90</button>
     </div>
   </div>
 </div>
@@ -964,7 +840,7 @@
   <div class="modal-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head">
-      <h3>Conferência de Pedido &amp; PIX</h3>
+      <h3>Conferência de pedido e Pix</h3>
       <button class="icon-btn" onclick="fecharModais()">✕</button>
     </div>
     <div id="compBody"></div>
@@ -976,21 +852,21 @@
   <div class="modal-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head">
-      <h3>Nova Transmissão Anti-Ban</h3>
+      <h3>Nova transmissão anti-ban</h3>
       <button class="icon-btn" onclick="fecharModais()">✕</button>
     </div>
-    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Formato da Campanha</label>
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Formato</label>
     <select class="inline-select">
-      <option>Vídeo do Status / Oferta Relâmpago (#oferta)</option>
-      <option>Encarte Multi-Fotos até 15 páginas (#encarte)</option>
-      <option>Churrasco Fim de Semana (#campanha churrasco)</option>
-      <option>Reposição Galão Água 20L (#campanha agua)</option>
+      <option>Vídeo do Status ou oferta rápida (#oferta)</option>
+      <option>Encarte multi-fotos até 15 páginas (#encarte)</option>
+      <option>Churrasco do fim de semana (#campanha churrasco)</option>
+      <option>Reposição galão água 20L (#campanha agua)</option>
     </select>
-    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Texto ({nome} personaliza cada cliente)</label>
-    <input class="inline-input" value="Olá {nome}! Confira a oferta especial de hoje no Coisas da Roça!" />
-    <div class="card-actions-2">
-      <button class="mini-btn" onclick="fecharModais(); mostrarToast('Prévia enviada para o WhatsApp do Diogo!')">Testar no Meu Zap</button>
-      <button class="mini-btn acr" onclick="fecharModais(); mostrarToast('Transmissão programada (250/dia · Anti-Ban)!')">Programar Envio</button>
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Mensagem ({nome} personaliza cada cliente)</label>
+    <input class="inline-input" value="Olá {nome}! Confira a oferta especial de hoje no Coisas da Roça." />
+    <div class="actions-2">
+      <button class="mini-btn" onclick="fecharModais(); mostrarToast('Prévia enviada para o WhatsApp do Diogo')">Testar no meu Zap</button>
+      <button class="mini-btn accent" onclick="fecharModais(); mostrarToast('Transmissão programada em modo anti-ban')">Programar envio</button>
     </div>
   </div>
 </div>
@@ -1005,28 +881,28 @@
   let saidaTabAtual = 'trabalho';
 
   const pixData = [
-    { id: 1, banco: 'ITAÚ', data: '14/12, 11:04', nome: 'Eliane Maria Foligno', bairro: 'Imbetiba', valor: 448.18, pedido: '#BAL-4767', obs: 'Comprovante Pix WhatsApp', semComp: false, status: 'pendente' },
-    { id: 2, banco: 'ITAÚ', data: '14/12, 10:22', nome: 'Alessandra do Carmo', bairro: 'Centro', valor: 186.50, pedido: '#BAL-5112', obs: 'Encarte de Natal · Pix', semComp: false, status: 'pendente' },
-    { id: 3, banco: 'SANTANDER', data: '13/12, 16:40', nome: 'Tania Regina Ferreira', bairro: 'Cavaleiros', valor: 234.00, pedido: '#CLI-8186', obs: 'Comprovante Santander PDF', semComp: false, status: 'pendente' },
-    { id: 4, banco: 'ITAÚ', data: '13/12, 14:15', nome: 'Elisângela Cabral', bairro: 'Aroeira', valor: 327.50, pedido: '#BAL-6407', obs: 'Aguardando anexo da cliente', semComp: true, status: 'pendente' },
-    { id: 5, banco: 'ITAÚ', data: '13/12, 11:31', nome: 'Silvia Helena Souza', bairro: 'Centro', valor: 53.24, pedido: '#BAL-3461', obs: 'Comprovante lido pela IA', semComp: false, status: 'pendente' },
-    { id: 6, banco: 'SANTANDER', data: '12/12, 15:18', nome: 'Ancelmo Conceição', bairro: 'Glória', valor: 312.80, pedido: '#BAL-7901', obs: 'Conferido no caixa', semComp: false, status: 'aprovado' },
-    { id: 7, banco: 'ITAÚ', data: '12/12, 12:05', nome: 'Raiana Oliveira', bairro: 'Centro', valor: 149.90, pedido: '#BAL-7780', obs: 'Conferido no caixa', semComp: false, status: 'aprovado' },
+    { id: 1, banco: 'ITAÚ', data: '14/12 · 11:04', nome: 'Eliane Maria Foligno', bairro: 'Imbetiba', valor: 448.18, pedido: '#BAL-4767', obs: 'Comprovante Pix WhatsApp', semComp: false, status: 'pendente' },
+    { id: 2, banco: 'ITAÚ', data: '14/12 · 10:22', nome: 'Alessandra do Carmo', bairro: 'Centro', valor: 186.50, pedido: '#BAL-5112', obs: 'Encarte de Natal', semComp: false, status: 'pendente' },
+    { id: 3, banco: 'SANTANDER', data: '13/12 · 16:40', nome: 'Tania Regina Ferreira', bairro: 'Cavaleiros', valor: 234.00, pedido: '#CLI-8186', obs: 'Comprovante Santander PDF', semComp: false, status: 'pendente' },
+    { id: 4, banco: 'ITAÚ', data: '13/12 · 14:15', nome: 'Elisângela Cabral', bairro: 'Aroeira', valor: 327.50, pedido: '#BAL-6407', obs: 'Aguardando anexo', semComp: true, status: 'pendente' },
+    { id: 5, banco: 'ITAÚ', data: '13/12 · 11:31', nome: 'Silvia Helena Souza', bairro: 'Centro', valor: 53.24, pedido: '#BAL-3461', obs: 'Lido pela IA', semComp: false, status: 'pendente' },
+    { id: 6, banco: 'SANTANDER', data: '12/12 · 15:18', nome: 'Ancelmo Conceição', bairro: 'Glória', valor: 312.80, pedido: '#BAL-7901', obs: 'Conferido no caixa', semComp: false, status: 'aprovado' },
+    { id: 7, banco: 'ITAÚ', data: '12/12 · 12:05', nome: 'Raiana Oliveira', bairro: 'Centro', valor: 149.90, pedido: '#BAL-7780', obs: 'Conferido no caixa', semComp: false, status: 'aprovado' },
   ];
 
   const saidasData = [
-    { id: 101, banco: 'ITAÚ', data: 'Vence Hoje', nome: 'FRIGORÍFICO SERRA AZUL LTDA', doc: 'CNPJ 14.876.050/0001-50 · NF 44821', valor: 3450.00, desc: 'Dianteiro + Alcatra + Patinho', setor: 'Açougue / Compra de Carnes', cc: '1 - AÇOUGUE E DESOSSA', nota: true, pago: false, status: 'trabalho' },
-    { id: 102, banco: 'SANTANDER', data: 'Vence 16/12', nome: 'ADRIANO ANDRADE QUEIJOS', doc: 'CNPJ 29.412.880/0001-19 · NF 1104', valor: 890.00, desc: 'Queijo minas frescal e manteiga', setor: 'Mercearia & Frios', cc: '2 - MERCEARIA', nota: false, pago: false, status: 'trabalho' },
-    { id: 103, banco: 'ITAÚ', data: 'Vence 18/12', nome: 'ENEL DISTRIBUIÇÃO RIO', doc: 'Câmaras Frias · Ref. Dez/2026', valor: 2140.77, desc: 'Energia loja + câmara fria', setor: 'Câmara Fria / Estrutura', cc: '3 - ESTRUTURA E ENERGIA', nota: true, pago: false, status: 'trabalho' },
-    { id: 104, banco: 'ITAÚ', data: 'Pago 12/12', nome: 'DISTRIBUIDORA ÁGUA AREIA BRANCA', doc: 'CNPJ 11.209.331/0001-04 · NF 882', valor: 540.00, desc: 'Lote 60 galões 20L', setor: 'Mercearia & Frios', cc: '2 - MERCEARIA', nota: true, pago: true, status: 'aprovado' },
+    { id: 101, banco: 'ITAÚ', data: 'Vence hoje', nome: 'FRIGORÍFICO SERRA AZUL LTDA', doc: 'CNPJ 14.876.050/0001-50 · NF 44821', valor: 3450.00, desc: 'Dianteiro, alcatra e patinho', setor: 'Açougue / Compra de Carnes', nota: true, pago: false, status: 'trabalho' },
+    { id: 102, banco: 'SANTANDER', data: 'Vence 16/12', nome: 'ADRIANO ANDRADE QUEIJOS', doc: 'CNPJ 29.412.880/0001-19 · NF 1104', valor: 890.00, desc: 'Queijo minas frescal e manteiga', setor: 'Mercearia & Frios', nota: false, pago: false, status: 'trabalho' },
+    { id: 103, banco: 'ITAÚ', data: 'Vence 18/12', nome: 'ENEL DISTRIBUIÇÃO RIO', doc: 'Câmaras frias · Ref. Dez/2026', valor: 2140.77, desc: 'Energia loja e câmara fria', setor: 'Câmara Fria / Estrutura', nota: true, pago: false, status: 'trabalho' },
+    { id: 104, banco: 'ITAÚ', data: 'Pago 12/12', nome: 'DISTRIBUIDORA ÁGUA AREIA BRANCA', doc: 'CNPJ 11.209.331/0001-04 · NF 882', valor: 540.00, desc: 'Lote 60 galões 20L', setor: 'Mercearia & Frios', nota: true, pago: true, status: 'aprovado' },
   ];
 
   const subtitulos = {
-    resumo: 'Painel do Proprietário · Diogo',
-    pedidos: 'Delivery & Comprovantes PIX',
-    notas: 'Fornecedores & Lucro Real',
-    zap: 'Central WhatsApp · Robô',
-    desossa: 'Desossa, Quebra & Margem',
+    resumo: 'Visão geral · Diogo',
+    pedidos: 'Delivery e comprovantes Pix',
+    notas: 'Fornecedores · Lucro Real',
+    zap: 'Central WhatsApp',
+    desossa: 'Desossa, quebra e margem',
   };
 
   function fmtBRL(v) { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
@@ -1036,7 +912,7 @@
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(window._tId);
-    window._tId = setTimeout(() => t.classList.remove('show'), 2600);
+    window._tId = setTimeout(() => t.classList.remove('show'), 2500);
   }
 
   function mudarView(v) {
@@ -1049,10 +925,10 @@
   }
 
   function atualizarKPIs() {
-    document.getElementById('heroEntradas').textContent = '+ ' + fmtBRL(entradas);
-    document.getElementById('heroSaidas').textContent = '- ' + fmtBRL(saidasTotal);
+    document.getElementById('heroEntradas').textContent = fmtBRL(entradas);
+    document.getElementById('heroSaidas').textContent = fmtBRL(saidasTotal);
     document.getElementById('heroSaldo').textContent = fmtBRL(entradas - saidasTotal);
-    document.getElementById('kpiNotasQtd').textContent = notasFiscais + ' notas';
+    document.getElementById('kpiNotasQtd').textContent = notasFiscais;
   }
 
   function setPixTab(tab) {
@@ -1076,7 +952,6 @@
     document.getElementById('cntPixPend').textContent = pend.length;
     document.getElementById('cntPixAprov').textContent = aprov.length;
     document.getElementById('cntPixTodos').textContent = pixData.length;
-    document.getElementById('pillTodos').textContent = pixData.length;
     document.getElementById('pixMetaPend').textContent = `${pend.length} a conferir`;
     document.getElementById('pixMetaTotal').textContent = fmtBRL(pend.reduce((s, x) => s + x.valor, 0));
 
@@ -1092,18 +967,18 @@
     el.innerHTML = lista.map(x => `
       <div class="card">
         <div class="card-top">
-          <span class="meta-chip"><span class="dot-acr"></span> ${x.banco} · <span class="mono">${x.data}</span></span>
+          <span class="meta-text">${x.banco} · <span class="mono">${x.data}</span></span>
           <div class="amount">${fmtBRL(x.valor)}</div>
         </div>
         <div class="card-name">${x.nome}</div>
         <div class="tags-row">
-          <span class="tag-neutral">${x.pedido} · ${x.bairro}</span>
+          <span class="tag">${x.pedido} · ${x.bairro}</span>
           ${x.semComp ? `<span class="tag-warn">Sem comprovante</span>` : `<span class="card-sub">${x.obs}</span>`}
           ${x.status === 'aprovado' ? `<span class="tag-ok">Conferido</span>` : ''}
         </div>
-        <button class="card-full-btn" onclick="abrirComprovante(${x.id})">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>${x.status === 'aprovado' ? 'Ver Comprovante Conferido' : 'Abrir Comprovante'}</span>
+        <button class="btn-ghost" onclick="abrirComprovante(${x.id})">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>${x.status === 'aprovado' ? 'Ver comprovante conferido' : 'Abrir comprovante'}</span>
         </button>
       </div>
     `).join('');
@@ -1113,17 +988,17 @@
     const x = pixData.find(p => p.id === id);
     if (!x) return;
     document.getElementById('compBody').innerHTML = `
-      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:7px; font-size:13px;">
+      <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:8px; font-size:13px;">
         <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Cliente</span><strong>${x.nome}</strong></div>
         <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Pedido / Bairro</span><span class="mono">${x.pedido} · ${x.bairro}</span></div>
         <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Banco / Hora</span><span class="mono">${x.banco} · ${x.data}</span></div>
-        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Valor PIX</span><strong class="mono" style="font-size:16px; color:var(--green);">${fmtBRL(x.valor)}</strong></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Valor Pix</span><strong class="mono" style="font-size:16px;">${fmtBRL(x.valor)}</strong></div>
       </div>
-      <div class="card-actions-2">
-        <button class="mini-btn" onclick="fecharModais(); mostrarToast('2ª via enviada para a impressora MP-100S!')">Imprimir 2ª Via</button>
+      <div class="actions-2">
+        <button class="mini-btn" onclick="fecharModais(); mostrarToast('2ª via enviada para a impressora MP-100S')">Imprimir 2ª via</button>
         ${x.status === 'pendente'
-          ? `<button class="mini-btn acr" onclick="aprovarPix(${x.id})">Confirmar PIX</button>`
-          : `<button class="mini-btn approved" onclick="fecharModais()">Já Conferido</button>`}
+          ? `<button class="mini-btn accent" onclick="aprovarPix(${x.id})">Confirmar Pix</button>`
+          : `<button class="mini-btn done" onclick="fecharModais()">Já conferido</button>`}
       </div>
     `;
     document.getElementById('modalComp').classList.add('open');
@@ -1131,7 +1006,7 @@
 
   function aprovarPix(id) {
     const x = pixData.find(p => p.id === id);
-    if (x) { x.status = 'aprovado'; fecharModais(); renderPix(); mostrarToast(`PIX de ${x.nome} (${fmtBRL(x.valor)}) confirmado!`); }
+    if (x) { x.status = 'aprovado'; fecharModais(); renderPix(); mostrarToast(`Pix de ${x.nome} confirmado`); }
   }
 
   function setSaidaTab(tab) {
@@ -1149,7 +1024,7 @@
     document.getElementById('cntSaiPagar').textContent = trab.filter(s => !s.pago).length;
     document.getElementById('cntSaiAud').textContent = aprov.length;
     document.getElementById('badgeSaidas').textContent = trab.length;
-    document.getElementById('saidasMetaQtd').textContent = `${saidasData.length} notas/boletos`;
+    document.getElementById('saidasMetaQtd').textContent = `${saidasData.length} lançamentos`;
 
     const q = (document.getElementById('buscaSaida')?.value || '').toLowerCase().trim();
     let lista = saidasData.filter(s => saidaTabAtual === 'apagar' ? (s.status === 'trabalho' && !s.pago) : s.status === saidaTabAtual);
@@ -1163,7 +1038,7 @@
     el.innerHTML = lista.map(s => `
       <div class="card">
         <div class="card-top">
-          <span class="meta-chip"><span class="dot-gold"></span> ${s.banco} · ${s.data}</span>
+          <span class="meta-text"><span class="dot-subtle"></span>${s.banco} · ${s.data}</span>
           <div class="amount">${fmtBRL(s.valor)}</div>
         </div>
         <div>
@@ -1177,11 +1052,11 @@
           <option ${s.setor.startsWith('Insumos') ? 'selected' : ''}>Insumos &amp; Embalagens</option>
           <option ${s.setor.startsWith('Câmara') ? 'selected' : ''}>Câmara Fria / Estrutura</option>
         </select>
-        <div class="card-actions-3">
-          <button class="mini-btn gold" onclick="anexarNota(${s.id})">${s.nota ? '✓ NF Anexa' : '+ Foto NF'}</button>
-          <button class="mini-btn" onclick="togglePago(${s.id})">${s.pago ? '✓ Pago' : 'Dar Baixa'}</button>
-          <button class="mini-btn ${s.status === 'aprovado' ? 'approved' : 'acr'}" onclick="aprovarSaida(${s.id})">
-            ${s.status === 'aprovado' ? 'No Contador' : 'Aprovar'}
+        <div class="actions-3">
+          <button class="mini-btn" onclick="anexarNota(${s.id})">${s.nota ? '✓ NF anexa' : '+ Foto NF'}</button>
+          <button class="mini-btn" onclick="togglePago(${s.id})">${s.pago ? '✓ Pago' : 'Dar baixa'}</button>
+          <button class="mini-btn ${s.status === 'aprovado' ? 'done' : 'accent'}" onclick="aprovarSaida(${s.id})">
+            ${s.status === 'aprovado' ? 'No contador' : 'Aprovar'}
           </button>
         </div>
       </div>
@@ -1189,11 +1064,11 @@
   }
 
   function atualizarDescSaida(id, v) { const s = saidasData.find(x => x.id === id); if (s) s.desc = v; }
-  function anexarNota(id) { const s = saidasData.find(x => x.id === id); if (s) { s.nota = true; renderSaidas(); mostrarToast(`Nota fiscal anexada para ${s.nome}`); } }
-  function togglePago(id) { const s = saidasData.find(x => x.id === id); if (s) { s.pago = !s.pago; renderSaidas(); mostrarToast(s.pago ? 'Baixa de pagamento registrada!' : 'Pagamento reaberto.'); } }
+  function anexarNota(id) { const s = saidasData.find(x => x.id === id); if (s) { s.nota = true; renderSaidas(); mostrarToast(`Nota fiscal vinculada a ${s.nome}`); } }
+  function togglePago(id) { const s = saidasData.find(x => x.id === id); if (s) { s.pago = !s.pago; renderSaidas(); mostrarToast(s.pago ? 'Baixa registrada' : 'Pagamento reaberto'); } }
   function aprovarSaida(id) {
     const s = saidasData.find(x => x.id === id);
-    if (s) { s.status = s.status === 'aprovado' ? 'trabalho' : 'aprovado'; renderSaidas(); mostrarToast(s.status === 'aprovado' ? 'Enviado para o pacote do Contador!' : 'Retornado para Pendentes.'); }
+    if (s) { s.status = s.status === 'aprovado' ? 'trabalho' : 'aprovado'; renderSaidas(); mostrarToast(s.status === 'aprovado' ? 'Enviado ao pacote do contador' : 'Retornado para pendentes'); }
   }
 
   function abrirModalScanner() { document.getElementById('modalScanner').classList.add('open'); }
@@ -1202,25 +1077,25 @@
 
   function simularOCR(nome, valor, tipo, setor, banco) {
     fecharModais();
-    mostrarToast('IA leu a foto em 0,8s e lançou automaticamente!');
+    mostrarToast('Documento lido pela IA e lançado na fila');
     if (tipo === 'ENTRADA') {
       entradas += valor;
-      pixData.unshift({ id: Date.now(), banco, data: 'Agora', nome, bairro: 'Macaé', valor, pedido: '#PIX-IA', obs: 'Lido por IA via câmera', semComp: false, status: 'pendente' });
+      pixData.unshift({ id: Date.now(), banco, data: 'Agora', nome, bairro: 'Macaé', valor, pedido: '#PIX-IA', obs: 'Extraído por IA', semComp: false, status: 'pendente' });
       atualizarKPIs(); renderPix(); mudarView('pedidos');
     } else {
       saidasTotal += valor; notasFiscais += 1;
-      saidasData.unshift({ id: Date.now(), banco, data: 'Hoje', nome, doc: 'NF-e lida por IA', valor, desc: 'Capturado pela câmera IA', setor, cc: '1 - AÇOUGUE', nota: true, pago: false, status: 'trabalho' });
+      saidasData.unshift({ id: Date.now(), banco, data: 'Hoje', nome, doc: 'NF-e lida por IA', valor, desc: 'Capturado via câmera IA', setor, nota: true, pago: false, status: 'trabalho' });
       atualizarKPIs(); renderSaidas(); mudarView('notas');
     }
   }
 
-  function executarComandoWpp(cmd) { mostrarToast(`Comando ${cmd} enviado para o WhatsApp da loja!`); }
+  function executarComandoWpp(cmd) { mostrarToast(`Comando ${cmd} enviado para o WhatsApp da loja`); }
 
   function toggleRobo() {
     roboAtivo = !roboAtivo;
-    document.getElementById('roboStatusTitle').textContent = roboAtivo ? 'Saudação Automática: ATIVA' : 'Saudação Automática: PAUSADA';
+    document.getElementById('roboStatusTitle').textContent = roboAtivo ? 'Saudação automática ativa' : 'Saudação automática pausada';
     document.getElementById('btnToggleRobo').textContent = roboAtivo ? 'Pausar' : 'Ativar';
-    mostrarToast(roboAtivo ? 'Comando #ativar enviado ao robô!' : 'Comando #pausar enviado ao robô!');
+    mostrarToast(roboAtivo ? 'Comando #ativar enviado ao robô' : 'Comando #pausar enviado ao robô');
   }
 
   function carregarCortePreset() {
@@ -1254,7 +1129,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = 'CoisasDaRoca_LucroReal_Dez2026.csv';
     a.click();
-    mostrarToast('Planilha Lucro Real baixada para o Contador!');
+    mostrarToast('Planilha Lucro Real baixada para o contador');
   }
 
   atualizarKPIs();
