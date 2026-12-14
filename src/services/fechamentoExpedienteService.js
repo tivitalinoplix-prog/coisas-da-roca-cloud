@@ -51,7 +51,7 @@ function extrairDadosDeComandaEscPosBase64(base64Str = '') {
 
     return { formaPagamento, itens };
   } catch (_) {
-    return { formaPagamento: '', itens: [] };
+    return { formaPagamento, itens: [] };
   }
 }
 
@@ -195,20 +195,17 @@ async function executarFechamentoExpediente(opcoes = {}) {
 
   const fmtLinhaPgto = (label, chave) => {
     const qtd = qtdPorPagamento[chave] || 0;
-    const val = porPagamento[chave] || 0;
-    const sufixoVal = val > 0 ? ` — R$ ${val.toFixed(2).replace('.', ',')}` : '';
-    return `• ${label}: *${qtd} ${qtd === 1 ? 'pedido' : 'pedidos'}*${sufixoVal}`;
+    return `• ${label}: *${qtd} ${qtd === 1 ? 'pedido' : 'pedidos'}*`;
   };
 
-  const linhaFaturamento = faturamentoTotal > 0
-    ? `• Faturamento Apurado no Bot/Balança: *R$ ${faturamentoTotal.toFixed(2).replace('.', ',')}*\n`
-    : `• _Valores em R$ pesados direto na balança do balcão_\n`;
+  const linhaFaturamento =
+    `• _Valores (R$) apurados na balança Toledo / caixa DAM_\n`;
 
   const relatorioTexto =
-    `📊 *RESUMO DE VENDAS WHATSAPP — COISAS DA ROÇA*\n` +
+    `📊 *RESUMO DE COMANDAS WHATSAPP — COISAS DA ROÇA*\n` +
     `📅 Data: *${dataFormatada}*\n\n` +
-    `> *Movimento do Dia*\n` +
-    `• Comandas Emitidas: *${totalPedidos}* (${clientesUnicos.size} clientes)\n` +
+    `> *Movimento Confirmado na Impressora*\n` +
+    `• Comandas Impressas: *${totalPedidos}* (${clientesUnicos.size} clientes)\n` +
     linhaFaturamento +
     `\n> *Pedidos por Forma de Pagamento*\n` +
     `${fmtLinhaPgto('Pix', 'PIX')}\n` +
