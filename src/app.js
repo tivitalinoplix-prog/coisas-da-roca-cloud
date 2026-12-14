@@ -2053,6 +2053,7 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
 });
 
 const pollersImpressaoAtivos = new Map();
+let ultimoHeartbeatImpressaoSalvoMs = 0;
 
 function registrarPollerImpressao(req) {
   const ipRaw = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'desconhecido';
@@ -2063,6 +2064,7 @@ function registrarPollerImpressao(req) {
   const version = String(req.headers['x-worker-version'] || '1.0').trim();
   const ua = String(req.headers['user-agent'] || '').slice(0, 60);
   const chave = `${ip}|${host}|${pid}`;
+  const agoraMs = Date.now();
   pollersImpressaoAtivos.set(chave, {
     ip,
     host,
@@ -2070,9 +2072,18 @@ function registrarPollerImpressao(req) {
     pid,
     version,
     ua,
-    ultimoPollAt: new Date().toISOString(),
-    ultimoPollMs: Date.now(),
+    ultimoPollAt: new Date(agoraMs).toISOString(),
+    ultimoPollMs: agoraMs,
   });
+  if (
+    version !== '1.0' &&
+    agoraMs - ultimoHeartbeatImpressaoSalvoMs >= 30 * 1000 &&
+    redisService &&
+    typeof redisService.registrarHeartbeatImpressao === 'function'
+  ) {
+    ultimoHeartbeatImpressaoSalvoMs = agoraMs;
+    redisService.registrarHeartbeatImpressao({ ip, host, printer, version }).catch(() => {});
+  }
   return { ip, host, printer, pid, version };
 }
 
