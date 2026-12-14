@@ -598,6 +598,30 @@ async function liberarLockCampanhaProgramada() {
   return liberarLock('__campanha_programada__');
 }
 
+async function registrarHeartbeatImpressao(meta = {}) {
+  const payload = {
+    host: String(meta.host || 'DESKTOP-CAIXA'),
+    printer: String(meta.printer || 'MP-100S TH'),
+    version: String(meta.version || ''),
+    ip: String(meta.ip || ''),
+    ultimoPingMs: Date.now(),
+    ultimoPingIso: new Date().toISOString(),
+  };
+  return salvarJsonComTtl('monitor:impressora_heartbeat', payload, 24 * 60 * 60, 'impressora_heartbeat');
+}
+
+async function obterHeartbeatImpressao() {
+  return obterJsonComTtl('monitor:impressora_heartbeat', 'impressora_heartbeat');
+}
+
+async function salvarEstadoAlertaImpressora(estado = {}) {
+  return salvarJsonComTtl('monitor:impressora_alerta', estado, 24 * 60 * 60, 'impressora_alerta');
+}
+
+async function obterEstadoAlertaImpressora() {
+  return obterJsonComTtl('monitor:impressora_alerta', 'impressora_alerta');
+}
+
 async function incrementarDisparosDiaRedis(qtd = 1) {
   const key = `disparos_dia:${obterDataHojeBRT()}`;
   const parsed = Number(qtd);
@@ -1206,6 +1230,10 @@ module.exports = {
   isModoMontagemEncarteAtivo,
   adquirirLockCampanhaProgramada,
   liberarLockCampanhaProgramada,
+  registrarHeartbeatImpressao,
+  obterHeartbeatImpressao,
+  salvarEstadoAlertaImpressora,
+  obterEstadoAlertaImpressora,
   incrementarDisparosDiaRedis,
   obterDisparosDiaRedis,
   definirAbortarCampanha,

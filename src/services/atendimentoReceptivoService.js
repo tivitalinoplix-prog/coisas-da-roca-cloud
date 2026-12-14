@@ -49,13 +49,16 @@ function selecionarModelosSwarm(textoMensagem = '', historico = []) {
     txt.length >= 160 ||
     (txt.includes('[áudio') && txt.length >= 110);
 
-  const maestroPrincipal = process.env.GEMINI_MODEL_MAESTRO || 'gemini-2.5-flash';
-  const executorRapido = process.env.GEMINI_MODEL_EXECUTOR || 'gemini-3.5-flash-lite';
+  const maestroPrincipal = /^gemini-3\.5-flash(?:-lite)?$/i.test(String(process.env.GEMINI_MODEL_MAESTRO || ''))
+    ? process.env.GEMINI_MODEL_MAESTRO
+    : 'gemini-3.5-flash';
+  const executorRapido = /^gemini-3\.5-flash(?:-lite)?$/i.test(String(process.env.GEMINI_MODEL_EXECUTOR || ''))
+    ? process.env.GEMINI_MODEL_EXECUTOR
+    : 'gemini-3.5-flash-lite';
 
   if (temMultiplosPesos || temTrocaOuRemocao || isFotoListaOuAudioLongo || qtdTurnos >= 6) {
     return [
       maestroPrincipal,
-      'gemini-2.5-flash',
       'gemini-3.5-flash',
       'gemini-3.5-flash-lite',
     ];
@@ -64,17 +67,22 @@ function selecionarModelosSwarm(textoMensagem = '', historico = []) {
   return [
     executorRapido,
     'gemini-3.5-flash-lite',
-    'gemini-2.5-flash',
     'gemini-3.5-flash',
   ];
 }
 
+let cursorChaveGemini = 0;
+
 function obterChavesGemini() {
-  return [
+  const chaves = Array.from(new Set([
     process.env.GEMINI_API_KEY,
     process.env.GEMINI_API_KEY_FALLBACK,
     process.env.GOOGLE_API_KEY,
-  ].filter((k) => Boolean(k && String(k).trim()));
+  ].filter((k) => Boolean(k && String(k).trim()))));
+  if (chaves.length <= 1) return chaves;
+  const offset = cursorChaveGemini % chaves.length;
+  cursorChaveGemini = (cursorChaveGemini + 1) % 100000;
+  return [...chaves.slice(offset), ...chaves.slice(0, offset)];
 }
 
 function isSaudacaoPura(texto = '') {
@@ -405,9 +413,9 @@ async function chamarGeminiComResiliencia(systemInstruction, contents, modelosPr
     throw new Error('Nenhuma GEMINI_API_KEY ou GROQ_API_KEY configurada no ambiente.');
   }
 
-  const padrao = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+  const padrao = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
   const modelos = Array.isArray(modelosPrioritarios) && modelosPrioritarios.length
-    ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^(?:gemini-3\.5-flash(?:-lite)?|gemini-2\.5-flash)$/i.test(String(m))))))
+    ? Array.from(new Set(modelosPrioritarios.filter((m) => Boolean(m && /^gemini-3\.5-flash(?:-lite)?$/i.test(String(m))))))
     : padrao;
   if (!modelos.length) modelos.push(...padrao);
 
