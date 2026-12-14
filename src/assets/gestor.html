@@ -3,46 +3,46 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<meta name="theme-color" content="#FAF8F5" />
+<meta name="theme-color" content="#FBF8F4" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="ACR Gestor" />
 <link rel="manifest" href="/assets/gestor-manifest.json" />
 <link rel="apple-touch-icon" href="/assets/logo_coisas_da_roca.jpg" />
-<title>ACR Gestor — Coisas da Roça</title>
+<title>Coisas da Roça · Gestão</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #FAF8F5;
+    --bg: #FBF8F4;
     --surface: #FFFFFF;
-    --surface-soft: #F5F1EC;
-    --border: #E8E1D9;
-    --border-strong: #D9CEC2;
-    --ink: #1C1917;
-    --ink-2: #44403C;
-    --muted: #78716C;
-    --muted-2: #A8A29E;
-    --accent: #9A3412;
-    --accent-hover: #7C2D12;
-    --accent-soft: #FBF1EB;
-    --accent-border: #DFB5A0;
-    --dark-pill: #292524;
+    --surface-soft: #F4EFE8;
+    --border: #E8DFD4;
+    --border-strong: #D6C9B9;
+    --ink: #1C1715;
+    --ink-2: #433B37;
+    --muted: #766B64;
+    --acr: #8B1A1A;
+    --acr-deep: #5E1010;
+    --acr-soft: #FDF2F2;
+    --acr-border: #E4B4B4;
+    --gold: #A97222;
+    --gold-soft: #FCF5E8;
+    --gold-border: #E7CF9E;
+    --dark-pill: #261D1B;
     --green: #166534;
     --green-soft: #ECFDF3;
     --green-border: #BBF7D0;
     --amber: #92400E;
     --amber-soft: #FEF3C7;
-    --red: #991B1B;
-    --red-soft: #FEE2E2;
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    background: #EFECE7;
+    background: #EDE7DF;
     color: var(--ink);
     display: flex;
     justify-content: center;
@@ -64,27 +64,56 @@
     display: flex;
     flex-direction: column;
     padding-bottom: 84px;
-    box-shadow: 0 0 0 1px rgba(28,25,23,0.06), 0 24px 60px rgba(28,25,23,0.12);
+    box-shadow: 0 0 0 1px rgba(28,23,21,0.06), 0 24px 60px rgba(28,23,21,0.13);
   }
 
-  /* ==================== TOPBAR LEVI ==================== */
+  /* ==================== TOPBAR AUTORAL ACR ==================== */
   .topbar {
     position: sticky;
     top: 0;
     z-index: 30;
-    background: rgba(250, 248, 245, 0.94);
+    background: rgba(251, 248, 244, 0.95);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--border);
-    padding: 12px 16px;
+    padding: 11px 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
   }
-  .topbar-left {
+  .topbar-brand {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .topbar-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid var(--gold-border);
+    box-shadow: 0 2px 6px rgba(139,26,26,0.16);
+    background: #FFF;
+  }
+  .brand-stack { display: flex; flex-direction: column; }
+  .brand-name {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .brand-sub {
+    font-size: 11px;
+    color: var(--acr);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
   .icon-btn {
     width: 34px;
@@ -100,17 +129,6 @@
     position: relative;
   }
   .icon-btn:active { background: var(--surface-soft); }
-  .topbar-title {
-    font-size: 15.5px;
-    font-weight: 600;
-    color: var(--ink);
-    letter-spacing: -0.01em;
-  }
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
   .notif-dot {
     position: absolute;
     top: 6px;
@@ -118,31 +136,28 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--acr);
     border: 1.5px solid var(--bg);
   }
-  .avatar-pill {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-border);
-    color: var(--accent);
-    font-size: 11.5px;
-    font-weight: 700;
+  .status-chip-top {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    overflow: hidden;
+    gap: 5px;
+    background: var(--green-soft);
+    border: 1px solid var(--green-border);
+    color: var(--green);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 999px;
   }
-  .avatar-pill img { width: 100%; height: 100%; object-fit: cover; }
+  .dot-live { width: 6px; height: 6px; border-radius: 50%; background: #16A34A; }
 
-  /* ==================== CONTENT ==================== */
+  /* ==================== VIEWS ==================== */
   .view {
     display: none;
     flex-direction: column;
-    padding: 18px 16px 20px 16px;
+    padding: 16px 16px 20px 16px;
     gap: 14px;
     animation: fadeUp 0.16s ease-out;
   }
@@ -152,7 +167,6 @@
     to { opacity: 1; transform: translateY(0); }
   }
 
-  /* HEADER EDITORIAL DA SEÇÃO */
   .section-head h1 {
     font-size: 20px;
     font-weight: 700;
@@ -165,18 +179,79 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 12px;
     color: var(--muted);
     flex-wrap: wrap;
   }
-  .meta-line svg { flex-shrink: 0; color: var(--muted); }
 
-  /* BARRA DE AÇÕES (•••  🔍  [ + Subir Comprovante ]) */
-  .action-row {
+  /* HERO EXECUTIVO ACR (SUTIL, BORDÔ PROFUNDO + DOURADO) */
+  .acr-hero {
+    background: linear-gradient(145deg, #691313 0%, #8B1A1A 55%, #5E1010 100%);
+    color: #FFFDF9;
+    border-radius: 18px;
+    padding: 16px 17px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 10px 26px rgba(94, 16, 16, 0.22);
+    border: 1px solid rgba(231, 207, 158, 0.28);
+  }
+  .acr-hero::after {
+    content: '';
+    position: absolute;
+    right: -28px;
+    top: -28px;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(231,207,158,0.18) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .hero-top {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .hero-eyebrow {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #F3DEC0;
+  }
+  .hero-pill-gold {
+    background: rgba(252, 245, 232, 0.14);
+    border: 1px solid rgba(231, 207, 158, 0.4);
+    color: #FCE8C5;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2.5px 9px;
+    border-radius: 999px;
+  }
+  .hero-amount {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 27px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: #FFFFFF;
+    margin-bottom: 12px;
+  }
+  .hero-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
+  .hero-metric-box {
+    background: rgba(0, 0, 0, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 11px;
+    padding: 8px 10px;
+  }
+  .hero-metric-box span { display: block; font-size: 10.5px; color: #EED5B8; }
+  .hero-metric-box strong { font-family: 'JetBrains Mono', monospace; font-size: 13.5px; color: #FFF; font-weight: 700; }
+
+  /* BARRA DE AÇÕES */
+  .action-row { display: flex; align-items: center; gap: 8px; }
   .sq-btn {
     width: 42px;
     height: 42px;
@@ -196,7 +271,7 @@
     position: absolute;
     top: -6px;
     right: -5px;
-    background: var(--accent);
+    background: var(--acr);
     color: #FFF;
     font-size: 10px;
     font-weight: 700;
@@ -213,9 +288,25 @@
     flex: 1;
     height: 42px;
     border-radius: 12px;
-    border: 1px solid var(--accent-border);
-    background: var(--accent-soft);
-    color: var(--accent);
+    border: 1px solid var(--acr-border);
+    background: var(--acr-soft);
+    color: var(--acr);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    cursor: pointer;
+  }
+  .primary-outline-btn:active { background: #F9E3E3; }
+  .primary-solid-btn {
+    width: 100%;
+    height: 42px;
+    border-radius: 12px;
+    border: none;
+    background: var(--acr);
+    color: #FFF;
     font-size: 13.5px;
     font-weight: 600;
     display: inline-flex;
@@ -223,23 +314,21 @@
     justify-content: center;
     gap: 7px;
     cursor: pointer;
-    transition: background 0.15s;
   }
-  .primary-outline-btn:active { background: #F5E2D7; }
+  .primary-solid-btn:active { background: var(--acr-deep); }
 
-  /* SUB-ABAS COM UNDERLINE TERRACOTA */
+  /* SUBTABS & PILLS */
   .subtabs {
     display: flex;
     align-items: center;
-    gap: 20px;
+    gap: 18px;
     border-bottom: 1px solid var(--border);
-    padding-top: 2px;
   }
   .subtab {
     background: transparent;
     border: none;
-    padding: 8px 2px 10px 2px;
-    font-size: 13.5px;
+    padding: 7px 2px 10px 2px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--muted);
     cursor: pointer;
@@ -248,33 +337,22 @@
     align-items: center;
     gap: 5px;
   }
-  .subtab.active {
-    color: var(--ink);
-    font-weight: 600;
-  }
+  .subtab.active { color: var(--ink); font-weight: 600; }
   .subtab.active::after {
     content: '';
     position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -1px;
+    left: 0; right: 0; bottom: -1px;
     height: 2px;
-    background: var(--accent);
+    background: var(--acr);
     border-radius: 2px;
   }
-  .subtab .cnt {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .subtab.active .cnt { color: var(--ink); }
+  .subtab .cnt { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--muted); }
+  .subtab.active .cnt { color: var(--acr); font-weight: 700; }
 
-  /* FILTER PILLS */
   .pills-row {
     display: flex;
     gap: 7px;
     overflow-x: auto;
-    padding-bottom: 2px;
     scrollbar-width: none;
   }
   .pills-row::-webkit-scrollbar { display: none; }
@@ -284,7 +362,7 @@
     color: var(--ink-2);
     border-radius: 999px;
     padding: 6px 12px;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
@@ -292,20 +370,16 @@
     align-items: center;
     gap: 5px;
   }
-  .pill .cnt { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; opacity: 0.72; }
+  .pill .cnt { font-family: 'JetBrains Mono', monospace; font-size: 11px; opacity: 0.72; }
   .pill.active {
     background: var(--dark-pill);
     border-color: var(--dark-pill);
     color: #FFFFFF;
     font-weight: 600;
   }
-  .pill.active .cnt { opacity: 0.85; color: #E7E5E4; }
 
-  /* BUSCA + FILTROS (ESTILO PRINT 2) */
-  .search-row {
-    display: flex;
-    gap: 8px;
-  }
+  /* BUSCA */
+  .search-row { display: flex; gap: 8px; }
   .search-box {
     flex: 1;
     height: 40px;
@@ -319,36 +393,17 @@
     color: var(--muted);
   }
   .search-box input {
-    border: none;
-    outline: none;
-    background: transparent;
-    width: 100%;
-    font-size: 13px;
-    color: var(--ink);
-    font-family: inherit;
-  }
-  .filter-btn {
-    height: 40px;
-    padding: 0 13px;
-    border-radius: 12px;
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--ink-2);
-    font-size: 13px;
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    cursor: pointer;
+    border: none; outline: none; background: transparent; width: 100%;
+    font-size: 13px; color: var(--ink); font-family: inherit;
   }
 
-  /* CARD EDITORIAL LEVI */
-  .levi-card {
+  /* CARDS EDITORIAIS ACR */
+  .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 16px;
     padding: 14px 15px;
-    box-shadow: 0 1px 2px rgba(28,25,23,0.03);
+    box-shadow: 0 1px 2px rgba(28,23,21,0.03);
     display: flex;
     flex-direction: column;
     gap: 9px;
@@ -357,18 +412,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
   }
-  .bank-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--muted);
-    letter-spacing: 0.02em;
-  }
-  .bank-chip {
+  .meta-chip {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -380,79 +426,30 @@
     font-size: 11px;
     font-weight: 600;
   }
-  .dot-orange { width: 6px; height: 6px; border-radius: 50%; background: #EA580C; }
+  .dot-acr { width: 6px; height: 6px; border-radius: 50%; background: var(--acr); }
+  .dot-gold { width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
   .dot-green { width: 6px; height: 6px; border-radius: 50%; background: #16A34A; }
-  .dot-blue { width: 6px; height: 6px; border-radius: 50%; background: #2563EB; }
   .amount {
     font-family: 'JetBrains Mono', monospace;
-    font-size: 15.5px;
+    font-size: 15px;
     font-weight: 700;
     color: var(--ink);
-    letter-spacing: -0.02em;
   }
-  .amount.positive { color: var(--green); }
-  .card-name {
-    font-size: 14.5px;
-    font-weight: 600;
-    color: var(--ink);
-    line-height: 1.3;
-  }
-  .card-sub {
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .tags-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  .tag-neutral {
-    background: var(--surface-soft);
-    color: var(--ink-2);
-    font-size: 11.5px;
-    font-weight: 500;
-    padding: 3px 8px;
-    border-radius: 6px;
-  }
-  .tag-warn {
-    background: var(--amber-soft);
-    color: var(--amber);
-    font-size: 11.5px;
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .tag-ok {
-    background: var(--green-soft);
-    color: var(--green);
-    font-size: 11.5px;
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .tag-accent {
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-size: 11.5px;
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 6px;
-  }
+  .card-name { font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+  .card-sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .tags-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tag-neutral { background: var(--surface-soft); color: var(--ink-2); font-size: 11px; font-weight: 500; padding: 3px 8px; border-radius: 6px; }
+  .tag-gold { background: var(--gold-soft); border: 1px solid var(--gold-border); color: var(--gold); font-size: 11px; font-weight: 600; padding: 2.5px 8px; border-radius: 6px; }
+  .tag-ok { background: var(--green-soft); color: var(--green); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
+  .tag-acr { background: var(--acr-soft); color: var(--acr); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
+  .tag-warn { background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; }
 
-  /* BOTÃO FULL-WIDTH DENTRO DO CARD (ABRIR COMPROVANTE) */
   .card-full-btn {
     width: 100%;
     height: 36px;
     border-radius: 10px;
     border: 1px solid var(--border);
-    background: #FCFAF8;
+    background: #FCF9F6;
     color: var(--ink);
     font-size: 12.5px;
     font-weight: 600;
@@ -461,37 +458,32 @@
     justify-content: center;
     gap: 7px;
     cursor: pointer;
-    margin-top: 2px;
   }
   .card-full-btn:active { background: var(--surface-soft); }
 
-  /* CAMPOS INLINE NO CARD DE SAÍDA (IDÊNTICO AO PRINT 2 LEVI) */
   .inline-input, .inline-select {
     width: 100%;
-    height: 40px;
-    border-radius: 11px;
+    height: 39px;
+    border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface);
-    padding: 0 12px;
+    padding: 0 11px;
     font-size: 13px;
     color: var(--ink);
     font-family: inherit;
     outline: none;
   }
-  .inline-input:focus, .inline-select:focus { border-color: var(--accent-border); }
-  .card-actions-3 {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1.15fr;
-    gap: 7px;
-    margin-top: 2px;
-  }
-  .mini-act-btn {
-    height: 38px;
+  .inline-input:focus, .inline-select:focus { border-color: var(--acr-border); }
+
+  .card-actions-3 { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 7px; }
+  .card-actions-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mini-btn {
+    height: 36px;
     border-radius: 10px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--ink);
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
@@ -499,189 +491,95 @@
     gap: 5px;
     cursor: pointer;
   }
-  .mini-act-btn.warm {
-    background: #FDF8F1;
-    border-color: #E6D2B5;
-    color: #7C4A08;
-  }
-  .mini-act-btn.approve {
-    background: var(--surface);
-    border-color: var(--border-strong);
-    color: var(--ink);
-  }
-  .mini-act-btn.approved {
-    background: var(--green-soft);
-    border-color: var(--green-border);
-    color: var(--green);
-  }
+  .mini-btn.gold { background: var(--gold-soft); border-color: var(--gold-border); color: var(--gold); }
+  .mini-btn.acr { background: var(--acr); border-color: var(--acr); color: #FFF; }
+  .mini-btn.approved { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
 
-  /* RESUMO KPI LEVI (ABA CAIXA) */
-  .kpi-2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
+  /* KPI 2 COLUNAS */
+  .kpi-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .kpi-box {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 13px 14px;
+    padding: 12px 13px;
   }
-  .kpi-label { font-size: 11.5px; color: var(--muted); font-weight: 500; }
-  .kpi-val { font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 700; color: var(--ink); margin-top: 4px; }
-  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .kpi-label { font-size: 11px; color: var(--muted); font-weight: 500; }
+  .kpi-val { font-family: 'JetBrains Mono', monospace; font-size: 17.5px; font-weight: 700; color: var(--ink); margin-top: 3px; }
+  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
 
-  /* CENTRAL WHATSAPP COMMAND CARDS */
+  /* COMANDOS WHATSAPP */
   .cmd-card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 13px 14px;
+    padding: 12px 14px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
   }
   .cmd-left { display: flex; align-items: center; gap: 11px; }
   .cmd-ico {
-    width: 38px;
-    height: 38px;
-    border-radius: 11px;
-    background: var(--accent-soft);
-    border: 1px solid var(--accent-border);
-    color: var(--accent);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
+    width: 38px; height: 38px; border-radius: 11px;
+    background: var(--acr-soft); border: 1px solid var(--acr-border); color: var(--acr);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
   }
+  .cmd-ico.gold { background: var(--gold-soft); border-color: var(--gold-border); color: var(--gold); }
   .cmd-ico.green { background: var(--green-soft); border-color: var(--green-border); color: var(--green); }
-  .cmd-ico.neutral { background: var(--surface-soft); border-color: var(--border); color: var(--ink-2); }
-  .cmd-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .cmd-title { font-size: 13px; font-weight: 600; color: var(--ink); }
   .cmd-desc { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
-  .cmd-run {
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 10px;
-    border: 1px solid var(--border-strong);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
+  .cmd-btn {
+    height: 33px; padding: 0 12px; border-radius: 9px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+    font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
   }
-  .cmd-run.accent {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #FFF;
-  }
-  .cmd-run:active { opacity: 0.85; }
+  .cmd-btn.acr { background: var(--acr); border-color: var(--acr); color: #FFF; }
 
-  /* BOTTOM NAV BAR (IDÊNTICA AO LEVI: 5 ABAS) */
+  /* BOTTOM NAV */
   .bottom-nav {
     position: fixed;
-    bottom: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 100%;
-    max-width: 430px;
+    bottom: 0; left: 50%; transform: translateX(-50%);
+    width: 100%; max-width: 430px;
     background: rgba(255, 255, 255, 0.96);
     backdrop-filter: blur(12px);
     border-top: 1px solid var(--border);
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    display: grid; grid-template-columns: repeat(5, 1fr);
     padding: 7px 6px 11px 6px;
     z-index: 40;
   }
   .nav-item {
-    border: none;
-    background: transparent;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    cursor: pointer;
-    color: var(--muted);
-    font-size: 10.5px;
-    font-weight: 500;
-    padding: 3px 0;
+    border: none; background: transparent;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    cursor: pointer; color: var(--muted); font-size: 10.5px; font-weight: 500; padding: 2px 0;
   }
   .nav-icon-wrap {
-    width: 46px;
-    height: 30px;
-    border-radius: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: background 0.15s, color 0.15s;
+    width: 46px; height: 29px; border-radius: 10px;
+    display: inline-flex; align-items: center; justify-content: center;
   }
-  .nav-item.active {
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .nav-item.active .nav-icon-wrap {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
+  .nav-item.active { color: var(--acr); font-weight: 600; }
+  .nav-item.active .nav-icon-wrap { background: var(--acr-soft); color: var(--acr); }
 
   /* MODAL SHEET */
   .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(28, 25, 23, 0.45);
-    backdrop-filter: blur(3px);
-    display: none;
-    align-items: flex-end;
-    justify-content: center;
-    z-index: 60;
+    position: fixed; inset: 0; background: rgba(28,23,21,0.45);
+    backdrop-filter: blur(3px); display: none; align-items: flex-end; justify-content: center; z-index: 60;
   }
   .modal-backdrop.open { display: flex; }
   .modal-sheet {
-    width: 100%;
-    max-width: 430px;
-    background: var(--surface);
-    border-radius: 20px 20px 0 0;
-    padding: 18px 18px 26px 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    max-height: 88vh;
-    overflow-y: auto;
+    width: 100%; max-width: 430px; background: var(--surface);
+    border-radius: 20px 20px 0 0; padding: 16px 18px 26px 18px;
+    display: flex; flex-direction: column; gap: 12px; max-height: 88vh; overflow-y: auto;
   }
-  .sheet-handle {
-    width: 38px;
-    height: 4px;
-    border-radius: 99px;
-    background: var(--border-strong);
-    margin: 0 auto 4px auto;
-  }
-  .sheet-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .sheet-head h3 { font-size: 16px; font-weight: 700; color: var(--ink); }
+  .sheet-handle { width: 38px; height: 4px; border-radius: 99px; background: var(--border-strong); margin: 0 auto 2px auto; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; }
+  .sheet-head h3 { font-size: 15.5px; font-weight: 700; color: var(--ink); }
 
-  /* TOAST LEVI */
+  /* TOAST */
   .toast {
-    position: fixed;
-    top: 66px;
-    left: 50%;
-    transform: translateX(-50%) translateY(-12px);
-    background: #1C1917;
-    color: #FAF8F5;
-    padding: 10px 15px;
-    border-radius: 12px;
-    font-size: 12.5px;
-    font-weight: 500;
-    box-shadow: 0 10px 28px rgba(0,0,0,0.22);
-    opacity: 0;
-    pointer-events: none;
-    transition: all 0.2s ease;
-    z-index: 80;
-    max-width: 90%;
-    text-align: center;
+    position: fixed; top: 68px; left: 50%; transform: translateX(-50%) translateY(-10px);
+    background: #261D1B; color: #FBF8F4; padding: 10px 15px; border-radius: 12px;
+    font-size: 12.5px; font-weight: 500; box-shadow: 0 10px 28px rgba(0,0,0,0.22);
+    opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 80; max-width: 90%; text-align: center;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 </style>
@@ -690,213 +588,202 @@
 <div class="app-shell">
   <div class="toast" id="toast"></div>
 
-  <!-- TOPBAR LIMPA ESTILO LEVI -->
+  <!-- TOPBAR AUTORAL COISAS DA ROÇA -->
   <header class="topbar">
-    <div class="topbar-left">
-      <button class="icon-btn" onclick="mudarView('menu')" aria-label="Menu">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
-      </button>
-      <span class="topbar-title" id="topbarTitle">Gestão de Caixa</span>
+    <div class="topbar-brand" onclick="mudarView('resumo')">
+      <img class="topbar-logo" src="/assets/logo_coisas_da_roca.jpg" alt="Coisas da Roça" />
+      <div class="brand-stack">
+        <span class="brand-name">Coisas da Roça</span>
+        <span class="brand-sub" id="topbarSub">Painel do Proprietário · Diogo</span>
+      </div>
     </div>
     <div class="topbar-right">
-      <button class="icon-btn" onclick="abrirModalNotif()" aria-label="Notificações">
+      <span class="status-chip-top"><span class="dot-live"></span>Loja Online</span>
+      <button class="icon-btn" onclick="mostrarToast('3 contas vencem esta semana · Encarte 14h00 pronto')" aria-label="Alertas">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         <span class="notif-dot"></span>
       </button>
-      <button class="avatar-pill" onclick="mudarView('menu')" title="Diogo Farah — Coisas da Roça">DF</button>
     </div>
   </header>
 
-  <!-- ==================== ABA 1: CAIXA & BALCÃO ==================== -->
-  <section class="view active" id="view-caixa">
-    <div class="section-head">
-      <h1>Fechamento &amp; Caixa · Loja</h1>
-      <div class="meta-line">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span class="mono">DEZ/2026</span>
-        <span>·</span>
-        <span>Lucro Real Ativo</span>
-        <span>·</span>
-        <span class="mono" id="caixaSaldoHeader">R$ 18.420,00</span>
+  <!-- ==================== ABA 1: RESUMO DO AÇOUGUE ==================== -->
+  <section class="view active" id="view-resumo">
+    <div class="acr-hero">
+      <div class="hero-top">
+        <span class="hero-eyebrow">Lucro Real · Dezembro/2026</span>
+        <span class="hero-pill-gold">Caixa Saudável</span>
+      </div>
+      <div class="hero-amount" id="heroSaldo">R$ 18.420,00</div>
+      <div class="hero-metrics">
+        <div class="hero-metric-box">
+          <span>Entradas (Pix + Balcão)</span>
+          <strong id="heroEntradas">+ R$ 46.850,00</strong>
+        </div>
+        <div class="hero-metric-box">
+          <span>Notas &amp; Fornecedores</span>
+          <strong id="heroSaidas">- R$ 28.430,00</strong>
+        </div>
       </div>
     </div>
 
     <div class="action-row">
-      <button class="sq-btn" onclick="mudarView('whatsapp')" title="Central WhatsApp">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-      </button>
-      <button class="sq-btn" onclick="atualizarTudo()" title="Sincronizar">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-      </button>
       <button class="primary-outline-btn" onclick="abrirModalScanner()">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <span>Escanear Nota / Pix</span>
+      </button>
+      <button class="sq-btn" style="width:auto; padding:0 13px; gap:6px; font-size:12.5px; font-weight:600;" onclick="mudarView('zap')">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        <span>Zap</span>
       </button>
     </div>
 
     <div class="kpi-2">
-      <div class="kpi-box">
-        <div class="kpi-label">Entradas (Dezembro)</div>
-        <div class="kpi-val" id="kpiEntradas" style="color:var(--green);">R$ 46.850,00</div>
-        <div class="kpi-sub">Pix + Balcão + Cartão</div>
-      </div>
-      <div class="kpi-box">
-        <div class="kpi-label">Saídas / Notas Fiscais</div>
-        <div class="kpi-val" id="kpiSaidas">R$ 28.430,00</div>
-        <div class="kpi-sub" id="kpiNotasQtd">34 notas p/ Lucro Real</div>
-      </div>
-      <div class="kpi-box">
+      <div class="kpi-box" onclick="mudarView('pedidos')" style="cursor:pointer;">
         <div class="kpi-label">Comandas Impressas</div>
         <div class="kpi-val">101</div>
-        <div class="kpi-sub">100% entregues · 0 erros</div>
+        <div class="kpi-sub" style="color:var(--green); font-weight:600;">100% entregues · 3,8s</div>
       </div>
-      <div class="kpi-box">
+      <div class="kpi-box" onclick="mudarView('notas')" style="cursor:pointer;">
+        <div class="kpi-label">Crédito Lucro Real</div>
+        <div class="kpi-val" id="kpiNotasQtd">34 notas</div>
+        <div class="kpi-sub" style="color:var(--gold); font-weight:600;">Pronto p/ Contador</div>
+      </div>
+      <div class="kpi-box" onclick="mudarView('zap')" style="cursor:pointer;">
         <div class="kpi-label">Encarte de Natal</div>
-        <div class="kpi-val">11 pedidos</div>
+        <div class="kpi-val">11 vendas</div>
         <div class="kpi-sub">246 envios · 3,7% conv.</div>
+      </div>
+      <div class="kpi-box" onclick="mudarView('pedidos')" style="cursor:pointer;">
+        <div class="kpi-label">Endereços Salvos</div>
+        <div class="kpi-val">79</div>
+        <div class="kpi-sub">+68% na memória Redis</div>
       </div>
     </div>
 
-    <div class="levi-card">
+    <div class="card">
       <div class="card-top">
-        <div class="bank-meta">
-          <span class="bank-chip"><span class="dot-green"></span> OPERAÇÃO AO VIVO</span>
-        </div>
-        <span class="tag-ok">Tudo Online</span>
+        <div class="card-name">Radar do Balcão &amp; Infraestrutura</div>
+        <span class="tag-ok">Sem alertas</span>
       </div>
-      <div style="display:flex; flex-direction:column; gap:8px; margin-top:2px; font-size:13px;">
+      <div style="display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
         <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--surface-soft); padding-bottom:7px;">
           <span style="color:var(--muted);">Impressora Térmica (MP-100S TH)</span>
-          <strong class="mono" style="color:var(--green);">ONLINE · 3,8s</strong>
+          <strong class="mono" style="color:var(--green);">ONLINE · Alerta 20m</strong>
         </div>
         <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--surface-soft); padding-bottom:7px;">
-          <span style="color:var(--muted);">Endereços Memorizados (Redis)</span>
-          <strong class="mono">79 clientes</strong>
+          <span style="color:var(--muted);">IA de Áudios (Gemini + Groq)</span>
+          <strong class="mono" style="color:var(--green);">3 camadas · R$ 0</strong>
         </div>
         <div style="display:flex; justify-content:space-between;">
-          <span style="color:var(--muted);">IA de Áudios (Gemini + Groq)</span>
-          <strong class="mono" style="color:var(--green);">3 camadas ativas</strong>
+          <span style="color:var(--muted);">Próximo Lote Encarte Natal</span>
+          <strong class="mono" style="color:var(--acr);">Hoje · 14h00</strong>
         </div>
       </div>
       <button class="card-full-btn" onclick="exportarContador()">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span>Exportar Pacote Lucro Real (Contador)</span>
+        <span>Baixar Fechamento Lucro Real (Contador)</span>
       </button>
     </div>
   </section>
 
-  <!-- ==================== ABA 2: PIX (IDÊNTICA AO PRINT 1 LEVI) ==================== -->
-  <section class="view" id="view-pix">
+  <!-- ==================== ABA 2: PEDIDOS & PIX DELIVERY ==================== -->
+  <section class="view" id="view-pedidos">
     <div class="section-head">
-      <h1>Conciliação Bancária · PIX</h1>
+      <h1>Delivery &amp; Comprovantes PIX</h1>
       <div class="meta-line">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         <span class="mono">DEZ/2026</span>
         <span>·</span>
-        <span id="pixMetaPend">5 pendentes</span>
+        <span id="pixMetaPend">5 a conferir</span>
         <span>·</span>
         <span class="mono" id="pixMetaTotal">R$ 1.249,42</span>
       </div>
     </div>
 
     <div class="action-row">
-      <button class="sq-btn" onclick="mostrarToast('Opções de conciliação em lote')">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+      <button class="sq-btn" onclick="mostrarToast('Atualizado com a fila da impressora térmica')">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
       </button>
-      <button class="sq-btn" onclick="document.getElementById('pixSearch').focus()">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      </button>
-      <button class="primary-outline-btn" onclick="abrirModalScanner('ENTRADA')">
+      <button class="primary-outline-btn" onclick="abrirModalScanner()">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span>Subir Comprovante</span>
+        <span>Subir Comprovante PIX</span>
       </button>
     </div>
 
     <div class="subtabs">
       <button class="subtab active" id="pixTabPend" onclick="setPixTab('pendente')">A Conferir <span class="cnt" id="cntPixPend">5</span></button>
-      <button class="subtab" id="pixTabAprov" onclick="setPixTab('aprovado')">Aprovados <span class="cnt" id="cntPixAprov">2</span></button>
-      <button class="subtab" id="pixTabTodos" onclick="setPixTab('todos')">Histórico <span class="cnt" id="cntPixTodos">7</span></button>
+      <button class="subtab" id="pixTabAprov" onclick="setPixTab('aprovado')">Conferidos <span class="cnt" id="cntPixAprov">2</span></button>
+      <button class="subtab" id="pixTabTodos" onclick="setPixTab('todos')">Todos <span class="cnt" id="cntPixTodos">7</span></button>
     </div>
 
     <div class="pills-row">
-      <button class="pill active" onclick="setPixBanco('TODOS', this)">Todos <span class="cnt" id="pillTodos">7</span></button>
-      <button class="pill" onclick="setPixBanco('ITAÚ', this)">Itaú <span class="cnt">4</span></button>
-      <button class="pill" onclick="setPixBanco('SANTANDER', this)">Santander <span class="cnt">2</span></button>
-      <button class="pill" onclick="setPixBanco('SEM_COMP', this)">Sem Comprovante <span class="cnt">1</span></button>
+      <button class="pill active" onclick="setPixFiltro('TODOS', this)">Todos <span class="cnt" id="pillTodos">7</span></button>
+      <button class="pill" onclick="setPixFiltro('ITAÚ', this)">Itaú</button>
+      <button class="pill" onclick="setPixFiltro('SANTANDER', this)">Santander</button>
+      <button class="pill" onclick="setPixFiltro('SEM_COMP', this)">Sem comprovante</button>
     </div>
 
-    <input id="pixSearch" style="display:none" />
     <div id="pixList" style="display:flex; flex-direction:column; gap:11px;"></div>
   </section>
 
-  <!-- ==================== ABA 3: SAÍDAS (IDÊNTICA AO PRINT 2 LEVI) ==================== -->
-  <section class="view" id="view-saidas">
+  <!-- ==================== ABA 3: NOTAS & BOLETOS (LUCRO REAL) ==================== -->
+  <section class="view" id="view-notas">
     <div class="section-head">
-      <h1>Conciliação Bancária · Saídas</h1>
+      <h1>Fornecedores &amp; Notas · Lucro Real</h1>
       <div class="meta-line">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span class="mono">DEZ/2026</span>
-        <span>·</span>
-        <span id="saidasMetaQtd">4 notas / contas</span>
+        <span class="tag-gold">Crédito Fiscal Ativo</span>
+        <span id="saidasMetaQtd">4 lançamentos</span>
       </div>
     </div>
 
     <div class="action-row">
       <button class="sq-btn" onclick="exportarContador()" title="Exportar p/ Contador">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span class="sq-badge" id="badgeSaidas">3</span>
       </button>
-      <button class="sq-btn" onclick="atualizarTudo()" title="Sincronizar">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-      </button>
-      <button class="primary-outline-btn" onclick="abrirModalScanner('SAIDA')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-        <span>Escanear / Subir Doc</span>
+      <button class="primary-outline-btn" onclick="abrirModalScanner()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>Escanear Nota / Boleto</span>
       </button>
     </div>
 
     <div class="subtabs">
-      <button class="subtab active" id="saiTabTrab" onclick="setSaidaTab('trabalho')">Trabalho <span class="cnt" id="cntSaiTrab">3</span></button>
+      <button class="subtab active" id="saiTabTrab" onclick="setSaidaTab('trabalho')">Pendentes <span class="cnt" id="cntSaiTrab">3</span></button>
       <button class="subtab" id="saiTabPagar" onclick="setSaidaTab('apagar')">A Pagar <span class="cnt" id="cntSaiPagar">2</span></button>
-      <button class="subtab" id="saiTabAud" onclick="setSaidaTab('aprovado')">Auditoria <span class="cnt" id="cntSaiAud">1</span></button>
+      <button class="subtab" id="saiTabAud" onclick="setSaidaTab('aprovado')">Contador <span class="cnt" id="cntSaiAud">1</span></button>
     </div>
 
     <div class="search-row">
       <div class="search-box">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input id="buscaSaida" placeholder="Buscar fornecedor ou NF..." oninput="renderSaidas()" />
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="buscaSaida" placeholder="Buscar frigorífico, fornecedor ou NF..." oninput="renderSaidas()" />
       </div>
-      <button class="filter-btn" onclick="mostrarToast('Filtro: Lucro Real (Crédito ICMS/PIS/COFINS)')">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        <span>Filtros</span>
-      </button>
     </div>
 
     <div id="saidasList" style="display:flex; flex-direction:column; gap:12px;"></div>
   </section>
 
-  <!-- ==================== ABA 4: WHATSAPP (CENTRAL DE COMANDOS AO VIVO) ==================== -->
-  <section class="view" id="view-whatsapp">
+  <!-- ==================== ABA 4: CENTRAL WHATSAPP & CAMPANHAS ==================== -->
+  <section class="view" id="view-zap">
     <div class="section-head">
-      <h1>Central WhatsApp · Robô</h1>
+      <h1>Central WhatsApp · Comandos</h1>
       <div class="meta-line">
         <span class="dot-green"></span>
-        <span>Conectado · (22) 99762-1921</span>
+        <span>(22) 99762-1921</span>
         <span>·</span>
-        <span class="mono">1.820 contatos</span>
+        <span class="mono">1.820 clientes na base</span>
       </div>
     </div>
 
-    <div class="levi-card" style="background: var(--accent-soft); border-color: var(--accent-border);">
+    <div class="card" style="background: var(--acr-soft); border-color: var(--acr-border);">
       <div class="card-top">
-        <span class="tag-accent">DISPARO EM ANDAMENTO</span>
-        <span class="mono" style="font-size:12px; font-weight:700; color:var(--accent);">14h00 · Anti-Ban</span>
+        <span class="tag-acr">TRANSMISSÃO PROGRAMADA</span>
+        <span class="mono" style="font-size:12px; font-weight:700; color:var(--acr);">Hoje · 14h00</span>
       </div>
       <div class="card-name">Encarte Natal de Ofertas (12 páginas)</div>
-      <div class="card-sub">246 enviados na sexta (11 pedidos diretos) · Próximo lote programado para hoje às 14h00 (teto 250/dia).</div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px;">
-        <button class="mini-act-btn" onclick="executarComandoWpp('#programar_disparo status')">Ver Progresso</button>
-        <button class="mini-act-btn warm" onclick="executarComandoWpp('#parar_disparo')">Pausar Lote</button>
+      <div class="card-sub">246 enviados na sexta → 23 respostas e 11 pedidos diretos (0 bloqueios). Próximo lote anti-ban sai às 14h00.</div>
+      <div class="card-actions-2">
+        <button class="mini-btn" onclick="executarComandoWpp('#programar_disparo status')">Ver Progresso</button>
+        <button class="mini-btn gold" onclick="executarComandoWpp('#parar_disparo')">Pausar Lote</button>
       </div>
     </div>
 
@@ -904,14 +791,27 @@
       <div class="cmd-card">
         <div class="cmd-left">
           <div class="cmd-ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+          </div>
+          <div>
+            <div class="cmd-title">Disparar Vídeo / Oferta</div>
+            <div class="cmd-desc">Transmissão anti-ban + Status 24h</div>
+          </div>
+        </div>
+        <button class="cmd-btn acr" onclick="abrirModalDisparo()">Criar</button>
+      </div>
+
+      <div class="cmd-card">
+        <div class="cmd-left">
+          <div class="cmd-ico gold">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
           </div>
           <div>
-            <div class="cmd-title">Painel de Métricas do Dia</div>
-            <div class="cmd-desc">Envia <span class="mono">#metricas</span> direto pro robô</div>
+            <div class="cmd-title">Métricas ao Vivo no Zap</div>
+            <div class="cmd-desc">Aciona <span class="mono">#metricas</span> imediatamente</div>
           </div>
         </div>
-        <button class="cmd-run" onclick="executarComandoWpp('#metricas')">Executar</button>
+        <button class="cmd-btn" onclick="executarComandoWpp('#metricas')">Enviar</button>
       </div>
 
       <div class="cmd-card">
@@ -920,58 +820,44 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
           </div>
           <div>
-            <div class="cmd-title">Imprimir Fechamento Hoje</div>
-            <div class="cmd-desc">Dispara <span class="mono">#fechamento</span> na térmica</div>
+            <div class="cmd-title">Fechamento na Impressora</div>
+            <div class="cmd-desc">Imprime <span class="mono">#fechamento</span> na MP-100S</div>
           </div>
         </div>
-        <button class="cmd-run" onclick="executarComandoWpp('#fechamento')">Imprimir</button>
+        <button class="cmd-btn" onclick="executarComandoWpp('#fechamento')">Imprimir</button>
       </div>
 
       <div class="cmd-card">
         <div class="cmd-left">
           <div class="cmd-ico">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-          </div>
-          <div>
-            <div class="cmd-title">Disparar Vídeo / Oferta</div>
-            <div class="cmd-desc">Transmissão + Status 24h da loja</div>
-          </div>
-        </div>
-        <button class="cmd-run accent" onclick="abrirModalDisparo()">Criar</button>
-      </div>
-
-      <div class="cmd-card">
-        <div class="cmd-left">
-          <div class="cmd-ico neutral">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
           </div>
           <div>
             <div class="cmd-title" id="roboStatusTitle">Saudação Automática: ATIVA</div>
-            <div class="cmd-desc">Alterna <span class="mono">#pausar</span> / <span class="mono">#ativar</span></div>
+            <div class="cmd-desc">Controla <span class="mono">#pausar</span> / <span class="mono">#ativar</span></div>
           </div>
         </div>
-        <button class="cmd-run" id="btnToggleRobo" onclick="toggleRobo()">Pausar</button>
+        <button class="cmd-btn" id="btnToggleRobo" onclick="toggleRobo()">Pausar</button>
       </div>
     </div>
   </section>
 
-  <!-- ==================== ABA 5: MENU (MARGEM CARNES & CONTADOR) ==================== -->
-  <section class="view" id="view-menu">
+  <!-- ==================== ABA 5: DESOSSA & MARGEM ==================== -->
+  <section class="view" id="view-desossa">
     <div class="section-head">
-      <h1>Ferramentas · Açougue</h1>
+      <h1>Desossa, Quebra &amp; Margem</h1>
       <div class="meta-line">
-        <span>Cálculo de Quebra</span>
+        <span>Precificação Real do Açougue</span>
         <span>·</span>
-        <span>Contador Lucro Real</span>
+        <span>Limpeza de Aparas</span>
       </div>
     </div>
 
-    <div class="levi-card">
+    <div class="card">
       <div class="card-top">
-        <div class="card-name">Calculadora de Quebra &amp; Margem</div>
-        <span class="tag-accent">Desossa</span>
+        <div class="card-name">Calculadora de Rendimento por Corte</div>
+        <span class="tag-gold">Toledo / Balcão</span>
       </div>
-      <div class="card-sub">Calcule o custo real pós-limpeza de aparas antes de precificar no balcão.</div>
 
       <select class="inline-select" id="corteSelect" onchange="carregarCortePreset()">
         <option value="patinho">Patinho Bovino (Quebra média 18%)</option>
@@ -983,7 +869,7 @@
 
       <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
         <div>
-          <label style="font-size:10.5px; color:var(--muted); font-weight:600;">Compra (R$)</label>
+          <label style="font-size:10.5px; color:var(--muted); font-weight:600;">Frigorífico (R$)</label>
           <input class="inline-input mono" id="custoKg" type="number" step="0.10" value="32.50" oninput="calcQuebra()" />
         </div>
         <div>
@@ -996,14 +882,14 @@
         </div>
       </div>
 
-      <div style="background:var(--surface-soft); border:1px solid var(--border); border-radius:12px; padding:12px; display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+      <div style="background:var(--surface-soft); border:1px solid var(--border); border-radius:12px; padding:13px; display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>
-          <div style="font-size:11px; color:var(--muted);">Custo Real / kg</div>
-          <div class="mono" id="resCustoReal" style="font-size:17px; font-weight:700; color:var(--ink);">R$ 39,63</div>
+          <div style="font-size:11px; color:var(--muted);">Custo Real pós-limpeza</div>
+          <div class="mono" id="resCustoReal" style="font-size:18px; font-weight:700; color:var(--ink);">R$ 39,63</div>
         </div>
         <div>
-          <div style="font-size:11px; color:var(--muted);">Preço Sugerido</div>
-          <div class="mono" id="resPrecoVenda" style="font-size:17px; font-weight:700; color:var(--accent);">R$ 53,50</div>
+          <div style="font-size:11px; color:var(--muted);">Preço Sugerido Balcão</div>
+          <div class="mono" id="resPrecoVenda" style="font-size:18px; font-weight:700; color:var(--acr);">R$ 53,50</div>
         </div>
         <div style="grid-column:1/-1; border-top:1px solid var(--border); padding-top:8px; display:flex; justify-content:space-between; font-size:12.5px;">
           <span style="color:var(--muted);">Lucro Bruto Real por kg</span>
@@ -1012,67 +898,63 @@
       </div>
     </div>
 
-    <div class="levi-card">
-      <div class="card-name">Pacote Mensal do Contador</div>
-      <div class="card-sub">Exporta todas as notas fiscais escaneadas, boletos pagos e entradas Pix em formato Excel/CSV para apuração do Lucro Real.</div>
-      <button class="primary-outline-btn" onclick="exportarContador()" style="width:100%;">
-        <span>Baixar Planilha Dezembro/2026 (.csv)</span>
-      </button>
+    <div class="card">
+      <div class="card-name">Pacote Mensal do Contador (Lucro Real)</div>
+      <div class="card-sub">Exporta notas fiscais de frigorífico, despesas dedutíveis e entradas Pix conciliadas em um único arquivo pronto para enviar ao contador.</div>
+      <button class="primary-solid-btn" onclick="exportarContador()">Baixar Planilha Dezembro/2026 (.csv)</button>
     </div>
   </section>
 
-  <!-- ==================== BOTTOM NAV BAR LEVI (5 ABAS) ==================== -->
+  <!-- ==================== BOTTOM NAV (5 ABAS AUTORAIS ACR) ==================== -->
   <nav class="bottom-nav">
-    <button class="nav-item active" id="nav-caixa" onclick="mudarView('caixa')">
+    <button class="nav-item active" id="nav-resumo" onclick="mudarView('resumo')">
       <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20"/></svg>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
       </span>
-      <span>Caixa</span>
+      <span>Resumo</span>
     </button>
-    <button class="nav-item" id="nav-pix" onclick="mudarView('pix')">
+    <button class="nav-item" id="nav-pedidos" onclick="mudarView('pedidos')">
       <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" transform="rotate(45 6.5 6.5)"/><rect x="14" y="14" width="7" height="7" rx="1.5" transform="rotate(45 17.5 17.5)"/></svg>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
       </span>
       <span>PIX</span>
     </button>
-    <button class="nav-item" id="nav-saidas" onclick="mudarView('saidas')">
+    <button class="nav-item" id="nav-notas" onclick="mudarView('notas')">
       <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="7" x2="17" y2="17"/><polyline points="17 7 17 17 7 17"/></svg>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
       </span>
-      <span>Saídas</span>
+      <span>Notas</span>
     </button>
-    <button class="nav-item" id="nav-whatsapp" onclick="mudarView('whatsapp')">
+    <button class="nav-item" id="nav-zap" onclick="mudarView('zap')">
       <span class="nav-icon-wrap">
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
       </span>
-      <span>WhatsApp</span>
+      <span>Zap</span>
     </button>
-    <button class="nav-item" id="nav-menu" onclick="mudarView('menu')">
+    <button class="nav-item" id="nav-desossa" onclick="mudarView('desossa')">
       <span class="nav-icon-wrap">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
       </span>
-      <span>Menu</span>
+      <span>Margem</span>
     </button>
   </nav>
 </div>
 
-<!-- ==================== MODAL ESCÂNER IA / SUBIR DOC ==================== -->
+<!-- ==================== MODAL ESCÂNER IA ==================== -->
 <div class="modal-backdrop" id="modalScanner" onclick="if(event.target===this) fecharModais()">
   <div class="modal-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head">
-      <h3>Escanear Documento com IA</h3>
+      <h3>Escâner IA · Coisas da Roça</h3>
       <button class="icon-btn" onclick="fecharModais()">✕</button>
     </div>
-    <p style="font-size:12.5px; color:var(--muted);">Capture a foto da nota fiscal, boleto ou comprovante Pix. A IA extrai fornecedor, valor e categoria fiscal automaticamente.</p>
-    <input type="file" accept="image/*" capture="environment" id="camInput" style="display:none" onchange="simularOCR('Nota Fiscal Frigorífico (Câmera)', 2480.00, 'SAIDA', '101 - Compra de Carnes (Lucro Real)', 'ITAÚ')" />
-    <button class="primary-outline-btn" onclick="document.getElementById('camInput').click()">
-      <span>Abrir Câmera do Celular</span>
-    </button>
+    <p style="font-size:12.5px; color:var(--muted);">Fotografe a nota do frigorífico, boleto ou comprovante Pix. A IA lê tudo e classifica automaticamente para o Lucro Real.</p>
+    <input type="file" accept="image/*" capture="environment" id="camInput" style="display:none" onchange="simularOCR('FRIGORÍFICO CAMPO VERDE (CÂMERA)', 2840.00, 'SAIDA', 'Açougue / Compra de Carnes', 'ITAÚ')" />
+    <button class="primary-solid-btn" onclick="document.getElementById('camInput').click()">Abrir Câmera do Celular</button>
     <div style="display:flex; flex-direction:column; gap:7px;">
-      <button class="card-full-btn" onclick="simularOCR('FRIGORÍFICO BOI BOM LTDA · 18.432.110/0001-22', 4890.00, 'SAIDA', '101 - Compra de Carnes (Lucro Real)', 'ITAÚ')">Simular: Nota Frigorífico Boi Bom (R$ 4.890,00)</button>
-      <button class="card-full-btn" onclick="simularOCR('CASA DAS EMBALAGENS MACAÉ', 620.50, 'SAIDA', '205 - Embalagens e Insumos', 'SANTANDER')">Simular: Boleto Embalagens (R$ 620,50)</button>
-      <button class="card-full-btn" onclick="simularOCR('Maria Inês Barcelos', 289.90, 'ENTRADA', '[102] Delivery Pix', 'ITAÚ')">Simular: Comprovante Pix WhatsApp (+ R$ 289,90)</button>
+      <button class="card-full-btn" onclick="simularOCR('FRIGORÍFICO BOI BOM LTDA', 4890.00, 'SAIDA', 'Açougue / Compra de Carnes', 'ITAÚ')">Simular: Nota Frigorífico Boi Bom (R$ 4.890,00)</button>
+      <button class="card-full-btn" onclick="simularOCR('CASA DAS EMBALAGENS MACAÉ', 620.50, 'SAIDA', 'Insumos &amp; Embalagens', 'SANTANDER')">Simular: Boleto Embalagens (R$ 620,50)</button>
+      <button class="card-full-btn" onclick="simularOCR('Maria Inês Barcelos · Imbetiba', 289.90, 'ENTRADA', 'Delivery Pix', 'ITAÚ')">Simular: Comprovante Pix Cliente (+ R$ 289,90)</button>
     </div>
   </div>
 </div>
@@ -1082,7 +964,7 @@
   <div class="modal-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head">
-      <h3>Comprovante · Conciliação</h3>
+      <h3>Conferência de Pedido &amp; PIX</h3>
       <button class="icon-btn" onclick="fecharModais()">✕</button>
     </div>
     <div id="compBody"></div>
@@ -1094,21 +976,21 @@
   <div class="modal-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head">
-      <h3>Novo Disparo Anti-Ban</h3>
+      <h3>Nova Transmissão Anti-Ban</h3>
       <button class="icon-btn" onclick="fecharModais()">✕</button>
     </div>
-    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Tipo de Campanha</label>
-    <select class="inline-select" id="dispTipo">
-      <option value="Vídeo / Oferta Relâmpago">Vídeo / Oferta Relâmpago (#oferta)</option>
-      <option value="Encarte Multi-Fotos">Encarte Multi-Fotos (#encarte)</option>
-      <option value="Churrasco Fim de Semana">Churrasco do Fim de Semana (#campanha churrasco)</option>
-      <option value="Reposição Água 20L">Reposição Galão Água 20L (#campanha agua)</option>
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Formato da Campanha</label>
+    <select class="inline-select">
+      <option>Vídeo do Status / Oferta Relâmpago (#oferta)</option>
+      <option>Encarte Multi-Fotos até 15 páginas (#encarte)</option>
+      <option>Churrasco Fim de Semana (#campanha churrasco)</option>
+      <option>Reposição Galão Água 20L (#campanha agua)</option>
     </select>
-    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Mensagem ({nome} troca pelo nome do cliente)</label>
-    <input class="inline-input" id="dispTexto" value="Olá {nome}! Confira a novidade fresquinha de hoje no Coisas da Roça!" />
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-      <button class="mini-act-btn" onclick="fecharModais(); mostrarToast('Prévia enviada para o WhatsApp do Diogo (#testar_disparo)')">Testar no Meu Zap</button>
-      <button class="cmd-run accent" style="height:38px;" onclick="fecharModais(); mostrarToast('Campanha programada com escudo anti-ban (250/dia)!')">Programar Envio</button>
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Texto ({nome} personaliza cada cliente)</label>
+    <input class="inline-input" value="Olá {nome}! Confira a oferta especial de hoje no Coisas da Roça!" />
+    <div class="card-actions-2">
+      <button class="mini-btn" onclick="fecharModais(); mostrarToast('Prévia enviada para o WhatsApp do Diogo!')">Testar no Meu Zap</button>
+      <button class="mini-btn acr" onclick="fecharModais(); mostrarToast('Transmissão programada (250/dia · Anti-Ban)!')">Programar Envio</button>
     </div>
   </div>
 </div>
@@ -1119,29 +1001,35 @@
   let notasFiscais = 34;
   let roboAtivo = true;
   let pixTabAtual = 'pendente';
-  let pixBancoAtual = 'TODOS';
+  let pixFiltroAtual = 'TODOS';
   let saidaTabAtual = 'trabalho';
 
   const pixData = [
-    { id: 1, banco: 'ITAÚ', data: '14/12, 11:04', nome: 'Eliane Maria Foligno de Carvalho', valor: 448.18, cat: '[102] Delivery Pix', obs: 'Pedido #BAL-4767 · Comprovante WhatsApp', semComp: false, status: 'pendente' },
-    { id: 2, banco: 'ITAÚ', data: '14/12, 10:22', nome: 'Alessandra do Carmo Costa', valor: 186.50, cat: '[102] Delivery Pix', obs: 'Encarte de Natal · Pix confirmado', semComp: false, status: 'pendente' },
-    { id: 3, banco: 'SANTANDER', data: '13/12, 16:40', nome: 'Tania Regina Ferreira', valor: 234.00, cat: '[102] Delivery Pix', obs: 'Comprovante Santander PDF', semComp: false, status: 'pendente' },
-    { id: 4, banco: 'ITAÚ', data: '13/12, 14:15', nome: 'Elisângela Cabral', valor: 327.50, cat: '[102] Delivery Pix', obs: 'Aguardando anexo da cliente', semComp: true, status: 'pendente' },
-    { id: 5, banco: 'ITAÚ', data: '13/12, 11:31', nome: 'Silvia Helena Souza', valor: 53.24, cat: '[102] Delivery Pix', obs: 'Comprovante Itaú lido por IA', semComp: false, status: 'pendente' },
-    { id: 6, banco: 'SANTANDER', data: '12/12, 15:18', nome: 'Ancelmo Conceição Moreira', valor: 312.80, cat: '[102] Delivery Pix', obs: 'Conciliado automaticamente', semComp: false, status: 'aprovado' },
-    { id: 7, banco: 'ITAÚ', data: '12/12, 12:05', nome: 'Raiana Oliveira', valor: 149.90, cat: '[102] Delivery Pix', obs: 'Conciliado automaticamente', semComp: false, status: 'aprovado' },
+    { id: 1, banco: 'ITAÚ', data: '14/12, 11:04', nome: 'Eliane Maria Foligno', bairro: 'Imbetiba', valor: 448.18, pedido: '#BAL-4767', obs: 'Comprovante Pix WhatsApp', semComp: false, status: 'pendente' },
+    { id: 2, banco: 'ITAÚ', data: '14/12, 10:22', nome: 'Alessandra do Carmo', bairro: 'Centro', valor: 186.50, pedido: '#BAL-5112', obs: 'Encarte de Natal · Pix', semComp: false, status: 'pendente' },
+    { id: 3, banco: 'SANTANDER', data: '13/12, 16:40', nome: 'Tania Regina Ferreira', bairro: 'Cavaleiros', valor: 234.00, pedido: '#CLI-8186', obs: 'Comprovante Santander PDF', semComp: false, status: 'pendente' },
+    { id: 4, banco: 'ITAÚ', data: '13/12, 14:15', nome: 'Elisângela Cabral', bairro: 'Aroeira', valor: 327.50, pedido: '#BAL-6407', obs: 'Aguardando anexo da cliente', semComp: true, status: 'pendente' },
+    { id: 5, banco: 'ITAÚ', data: '13/12, 11:31', nome: 'Silvia Helena Souza', bairro: 'Centro', valor: 53.24, pedido: '#BAL-3461', obs: 'Comprovante lido pela IA', semComp: false, status: 'pendente' },
+    { id: 6, banco: 'SANTANDER', data: '12/12, 15:18', nome: 'Ancelmo Conceição', bairro: 'Glória', valor: 312.80, pedido: '#BAL-7901', obs: 'Conferido no caixa', semComp: false, status: 'aprovado' },
+    { id: 7, banco: 'ITAÚ', data: '12/12, 12:05', nome: 'Raiana Oliveira', bairro: 'Centro', valor: 149.90, pedido: '#BAL-7780', obs: 'Conferido no caixa', semComp: false, status: 'aprovado' },
   ];
 
   const saidasData = [
-    { id: 101, banco: 'ITAÚ', data: '14/12', nome: 'FRIGORÍFICO SERRA AZUL LTDA', doc: '14.876.050/0001-50', valor: 3450.00, desc: '', cat: '101 - Compra de Carnes (Lucro Real)', cc: '1 - AÇOUGUE E DESOSSA', nota: true, recibo: true, status: 'trabalho' },
-    { id: 102, banco: 'SANTANDER', data: '14/12', nome: 'ADRIANO ANDRADE QUEIJOS', doc: '29.412.880/0001-19', valor: 890.00, desc: 'Reposição queijo minas e manteiga', cat: '105 - Mercearia e Frios', cc: '2 - MERCEARIA', nota: false, recibo: true, status: 'trabalho' },
-    { id: 103, banco: 'ITAÚ', data: '12/12', nome: 'ENEL DISTRIBUIÇÃO RIO', doc: '33.050.071/0001-58', valor: 2140.77, desc: 'Energia câmaras frias Dez/26', cat: '310 - Administrativas', cc: '6 - ADMINISTRAÇÃO E INSTALAÇÕES', nota: true, recibo: false, status: 'trabalho' },
-    { id: 104, banco: 'ITAÚ', data: '11/12', nome: 'DISTRIBUIDORA ÁGUA AREIA BRANCA', doc: '11.209.331/0001-04', valor: 540.00, desc: 'Lote 60 galões 20L', cat: '105 - Mercearia e Frios', cc: '2 - MERCEARIA', nota: true, recibo: true, status: 'aprovado' },
+    { id: 101, banco: 'ITAÚ', data: 'Vence Hoje', nome: 'FRIGORÍFICO SERRA AZUL LTDA', doc: 'CNPJ 14.876.050/0001-50 · NF 44821', valor: 3450.00, desc: 'Dianteiro + Alcatra + Patinho', setor: 'Açougue / Compra de Carnes', cc: '1 - AÇOUGUE E DESOSSA', nota: true, pago: false, status: 'trabalho' },
+    { id: 102, banco: 'SANTANDER', data: 'Vence 16/12', nome: 'ADRIANO ANDRADE QUEIJOS', doc: 'CNPJ 29.412.880/0001-19 · NF 1104', valor: 890.00, desc: 'Queijo minas frescal e manteiga', setor: 'Mercearia & Frios', cc: '2 - MERCEARIA', nota: false, pago: false, status: 'trabalho' },
+    { id: 103, banco: 'ITAÚ', data: 'Vence 18/12', nome: 'ENEL DISTRIBUIÇÃO RIO', doc: 'Câmaras Frias · Ref. Dez/2026', valor: 2140.77, desc: 'Energia loja + câmara fria', setor: 'Câmara Fria / Estrutura', cc: '3 - ESTRUTURA E ENERGIA', nota: true, pago: false, status: 'trabalho' },
+    { id: 104, banco: 'ITAÚ', data: 'Pago 12/12', nome: 'DISTRIBUIDORA ÁGUA AREIA BRANCA', doc: 'CNPJ 11.209.331/0001-04 · NF 882', valor: 540.00, desc: 'Lote 60 galões 20L', setor: 'Mercearia & Frios', cc: '2 - MERCEARIA', nota: true, pago: true, status: 'aprovado' },
   ];
 
-  function fmtBRL(v) {
-    return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  }
+  const subtitulos = {
+    resumo: 'Painel do Proprietário · Diogo',
+    pedidos: 'Delivery & Comprovantes PIX',
+    notas: 'Fornecedores & Lucro Real',
+    zap: 'Central WhatsApp · Robô',
+    desossa: 'Desossa, Quebra & Margem',
+  };
+
+  function fmtBRL(v) { return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 
   function mostrarToast(msg) {
     const t = document.getElementById('toast');
@@ -1151,28 +1039,20 @@
     window._tId = setTimeout(() => t.classList.remove('show'), 2600);
   }
 
-  const titulos = {
-    caixa: 'Gestão de Caixa',
-    pix: 'Gestão de PIX',
-    saidas: 'Gestão de Saídas',
-    whatsapp: 'Central WhatsApp',
-    menu: 'Menu & Açougue',
-  };
-
   function mudarView(v) {
     document.querySelectorAll('.view').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
     document.getElementById('view-' + v).classList.add('active');
     document.getElementById('nav-' + v).classList.add('active');
-    document.getElementById('topbarTitle').textContent = titulos[v] || 'ACR Gestor';
+    document.getElementById('topbarSub').textContent = subtitulos[v] || 'Coisas da Roça';
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function atualizarKPIs() {
-    document.getElementById('kpiEntradas').textContent = fmtBRL(entradas);
-    document.getElementById('kpiSaidas').textContent = fmtBRL(saidasTotal);
-    document.getElementById('caixaSaldoHeader').textContent = fmtBRL(entradas - saidasTotal);
-    document.getElementById('kpiNotasQtd').textContent = notasFiscais + ' notas p/ Lucro Real';
+    document.getElementById('heroEntradas').textContent = '+ ' + fmtBRL(entradas);
+    document.getElementById('heroSaidas').textContent = '- ' + fmtBRL(saidasTotal);
+    document.getElementById('heroSaldo').textContent = fmtBRL(entradas - saidasTotal);
+    document.getElementById('kpiNotasQtd').textContent = notasFiscais + ' notas';
   }
 
   function setPixTab(tab) {
@@ -1183,9 +1063,9 @@
     renderPix();
   }
 
-  function setPixBanco(banco, btn) {
-    pixBancoAtual = banco;
-    document.querySelectorAll('#view-pix .pill').forEach(p => p.classList.remove('active'));
+  function setPixFiltro(f, btn) {
+    pixFiltroAtual = f;
+    document.querySelectorAll('#view-pedidos .pill').forEach(p => p.classList.remove('active'));
     if (btn) btn.classList.add('active');
     renderPix();
   }
@@ -1197,33 +1077,33 @@
     document.getElementById('cntPixAprov').textContent = aprov.length;
     document.getElementById('cntPixTodos').textContent = pixData.length;
     document.getElementById('pillTodos').textContent = pixData.length;
-    document.getElementById('pixMetaPend').textContent = `${pend.length} pendentes`;
+    document.getElementById('pixMetaPend').textContent = `${pend.length} a conferir`;
     document.getElementById('pixMetaTotal').textContent = fmtBRL(pend.reduce((s, x) => s + x.valor, 0));
 
     let lista = pixData.filter(x => pixTabAtual === 'todos' ? true : x.status === pixTabAtual);
-    if (pixBancoAtual === 'SEM_COMP') lista = lista.filter(x => x.semComp);
-    else if (pixBancoAtual !== 'TODOS') lista = lista.filter(x => x.banco === pixBancoAtual);
+    if (pixFiltroAtual === 'SEM_COMP') lista = lista.filter(x => x.semComp);
+    else if (pixFiltroAtual !== 'TODOS') lista = lista.filter(x => x.banco === pixFiltroAtual);
 
     const el = document.getElementById('pixList');
     if (!lista.length) {
-      el.innerHTML = `<div class="levi-card" style="text-align:center; padding:26px; color:var(--muted); font-size:13px;">Nenhum lançamento nesta fila.</div>`;
+      el.innerHTML = `<div class="card" style="text-align:center; padding:24px; color:var(--muted); font-size:13px;">Nenhum comprovante nesta fila.</div>`;
       return;
     }
     el.innerHTML = lista.map(x => `
-      <div class="levi-card">
+      <div class="card">
         <div class="card-top">
-          <div class="bank-meta"><span>${x.banco}</span><span>·</span><span class="mono">${x.data}</span></div>
+          <span class="meta-chip"><span class="dot-acr"></span> ${x.banco} · <span class="mono">${x.data}</span></span>
           <div class="amount">${fmtBRL(x.valor)}</div>
         </div>
         <div class="card-name">${x.nome}</div>
         <div class="tags-row">
-          <span class="tag-neutral">${x.cat}</span>
-          ${x.semComp ? `<span class="tag-warn">Sem comprovante</span>` : `<span class="card-sub">· "${x.obs}"</span>`}
-          ${x.status === 'aprovado' ? `<span class="tag-ok">Conciliado</span>` : ''}
+          <span class="tag-neutral">${x.pedido} · ${x.bairro}</span>
+          ${x.semComp ? `<span class="tag-warn">Sem comprovante</span>` : `<span class="card-sub">${x.obs}</span>`}
+          ${x.status === 'aprovado' ? `<span class="tag-ok">Conferido</span>` : ''}
         </div>
         <button class="card-full-btn" onclick="abrirComprovante(${x.id})">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>${x.status === 'aprovado' ? 'Ver Comprovante Conciliado' : 'Abrir Comprovante'}</span>
+          <span>${x.status === 'aprovado' ? 'Ver Comprovante Conferido' : 'Abrir Comprovante'}</span>
         </button>
       </div>
     `).join('');
@@ -1234,26 +1114,24 @@
     if (!x) return;
     document.getElementById('compBody').innerHTML = `
       <div style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:7px; font-size:13px;">
-        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Pagador</span><strong>${x.nome}</strong></div>
-        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Banco / Data</span><span class="mono">${x.banco} · ${x.data}</span></div>
-        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Valor Recebido</span><strong class="mono" style="font-size:16px; color:var(--green);">${fmtBRL(x.valor)}</strong></div>
-        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Origem</span><span>${x.obs}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Cliente</span><strong>${x.nome}</strong></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Pedido / Bairro</span><span class="mono">${x.pedido} · ${x.bairro}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Banco / Hora</span><span class="mono">${x.banco} · ${x.data}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span style="color:var(--muted);">Valor PIX</span><strong class="mono" style="font-size:16px; color:var(--green);">${fmtBRL(x.valor)}</strong></div>
       </div>
-      ${x.status === 'pendente'
-        ? `<button class="cmd-run accent" style="width:100%; height:42px; font-size:13.5px;" onclick="aprovarPix(${x.id})">Aprovar e Conciliar no Caixa</button>`
-        : `<button class="card-full-btn" onclick="fecharModais()">Fechar</button>`}
+      <div class="card-actions-2">
+        <button class="mini-btn" onclick="fecharModais(); mostrarToast('2ª via enviada para a impressora MP-100S!')">Imprimir 2ª Via</button>
+        ${x.status === 'pendente'
+          ? `<button class="mini-btn acr" onclick="aprovarPix(${x.id})">Confirmar PIX</button>`
+          : `<button class="mini-btn approved" onclick="fecharModais()">Já Conferido</button>`}
+      </div>
     `;
     document.getElementById('modalComp').classList.add('open');
   }
 
   function aprovarPix(id) {
     const x = pixData.find(p => p.id === id);
-    if (x) {
-      x.status = 'aprovado';
-      fecharModais();
-      renderPix();
-      mostrarToast(`Pix de ${x.nome} (${fmtBRL(x.valor)}) conciliado!`);
-    }
+    if (x) { x.status = 'aprovado'; fecharModais(); renderPix(); mostrarToast(`PIX de ${x.nome} (${fmtBRL(x.valor)}) confirmado!`); }
   }
 
   function setSaidaTab(tab) {
@@ -1268,117 +1146,81 @@
     const trab = saidasData.filter(s => s.status === 'trabalho');
     const aprov = saidasData.filter(s => s.status === 'aprovado');
     document.getElementById('cntSaiTrab').textContent = trab.length;
-    document.getElementById('cntSaiPagar').textContent = trab.filter(s => !s.recibo).length;
+    document.getElementById('cntSaiPagar').textContent = trab.filter(s => !s.pago).length;
     document.getElementById('cntSaiAud').textContent = aprov.length;
     document.getElementById('badgeSaidas').textContent = trab.length;
-    document.getElementById('saidasMetaQtd').textContent = `${saidasData.length} contas · Lucro Real`;
+    document.getElementById('saidasMetaQtd').textContent = `${saidasData.length} notas/boletos`;
 
     const q = (document.getElementById('buscaSaida')?.value || '').toLowerCase().trim();
-    let lista = saidasData.filter(s => {
-      if (saidaTabAtual === 'apagar') return s.status === 'trabalho' && !s.recibo;
-      return s.status === saidaTabAtual;
-    });
-    if (q) lista = lista.filter(s => s.nome.toLowerCase().includes(q) || s.doc.includes(q) || s.cat.toLowerCase().includes(q));
+    let lista = saidasData.filter(s => saidaTabAtual === 'apagar' ? (s.status === 'trabalho' && !s.pago) : s.status === saidaTabAtual);
+    if (q) lista = lista.filter(s => s.nome.toLowerCase().includes(q) || s.doc.toLowerCase().includes(q) || s.setor.toLowerCase().includes(q));
 
     const el = document.getElementById('saidasList');
     if (!lista.length) {
-      el.innerHTML = `<div class="levi-card" style="text-align:center; padding:26px; color:var(--muted); font-size:13px;">Nenhuma saída pendente nesta visão.</div>`;
+      el.innerHTML = `<div class="card" style="text-align:center; padding:24px; color:var(--muted); font-size:13px;">Nenhuma conta nesta aba.</div>`;
       return;
     }
     el.innerHTML = lista.map(s => `
-      <div class="levi-card">
+      <div class="card">
         <div class="card-top">
-          <div class="bank-meta">
-            <span class="bank-chip"><span class="dot-orange"></span> ${s.banco}</span>
-            <span class="mono">${s.data}</span>
-          </div>
+          <span class="meta-chip"><span class="dot-gold"></span> ${s.banco} · ${s.data}</span>
           <div class="amount">${fmtBRL(s.valor)}</div>
         </div>
         <div>
           <div class="card-name">${s.nome}</div>
           <div class="card-sub mono" style="margin-top:2px;">${s.doc}</div>
         </div>
-        <input class="inline-input" value="${s.desc}" placeholder="Adicionar descrição..." onchange="atualizarDescSaida(${s.id}, this.value)" />
+        <input class="inline-input" value="${s.desc}" placeholder="Observação da nota..." onchange="atualizarDescSaida(${s.id}, this.value)" />
         <select class="inline-select">
-          <option ${s.cat.startsWith('101') ? 'selected' : ''}>101 - Compra de Carnes (Lucro Real)</option>
-          <option ${s.cat.startsWith('105') ? 'selected' : ''}>105 - Mercearia e Frios</option>
-          <option ${s.cat.startsWith('205') ? 'selected' : ''}>205 - Embalagens e Insumos</option>
-          <option ${s.cat.startsWith('310') ? 'selected' : ''}>310 - Administrativas</option>
-        </select>
-        <select class="inline-select">
-          <option ${s.cc.startsWith('1') ? 'selected' : ''}>1 - AÇOUGUE E DESOSSA</option>
-          <option ${s.cc.startsWith('2') ? 'selected' : ''}>2 - MERCEARIA</option>
-          <option ${s.cc.startsWith('6') ? 'selected' : ''}>6 - ADMINISTRAÇÃO E INSTALAÇÕES</option>
+          <option ${s.setor.startsWith('Açougue') ? 'selected' : ''}>Açougue / Compra de Carnes (Lucro Real)</option>
+          <option ${s.setor.startsWith('Mercearia') ? 'selected' : ''}>Mercearia &amp; Frios</option>
+          <option ${s.setor.startsWith('Insumos') ? 'selected' : ''}>Insumos &amp; Embalagens</option>
+          <option ${s.setor.startsWith('Câmara') ? 'selected' : ''}>Câmara Fria / Estrutura</option>
         </select>
         <div class="card-actions-3">
-          <button class="mini-act-btn warm" onclick="anexarNota(${s.id})">${s.nota ? '✓ NF Anexa' : '+ Nota'}</button>
-          <button class="mini-act-btn" onclick="toggleRecibo(${s.id})">${s.recibo ? '✓ Recibo' : '+ Recibo'}</button>
-          <button class="mini-act-btn ${s.status === 'aprovado' ? 'approved' : 'approve'}" onclick="aprovarSaida(${s.id})">
-            ${s.status === 'aprovado' ? 'Aprovada' : 'Aprovar Linha'}
+          <button class="mini-btn gold" onclick="anexarNota(${s.id})">${s.nota ? '✓ NF Anexa' : '+ Foto NF'}</button>
+          <button class="mini-btn" onclick="togglePago(${s.id})">${s.pago ? '✓ Pago' : 'Dar Baixa'}</button>
+          <button class="mini-btn ${s.status === 'aprovado' ? 'approved' : 'acr'}" onclick="aprovarSaida(${s.id})">
+            ${s.status === 'aprovado' ? 'No Contador' : 'Aprovar'}
           </button>
         </div>
       </div>
     `).join('');
   }
 
-  function atualizarDescSaida(id, v) {
-    const s = saidasData.find(x => x.id === id);
-    if (s) s.desc = v;
-  }
-  function anexarNota(id) {
-    const s = saidasData.find(x => x.id === id);
-    if (s) { s.nota = true; renderSaidas(); mostrarToast(`Nota fiscal vinculada a ${s.nome}`); }
-  }
-  function toggleRecibo(id) {
-    const s = saidasData.find(x => x.id === id);
-    if (s) { s.recibo = !s.recibo; renderSaidas(); mostrarToast(s.recibo ? 'Recibo confirmado!' : 'Recibo desmarcado.'); }
-  }
+  function atualizarDescSaida(id, v) { const s = saidasData.find(x => x.id === id); if (s) s.desc = v; }
+  function anexarNota(id) { const s = saidasData.find(x => x.id === id); if (s) { s.nota = true; renderSaidas(); mostrarToast(`Nota fiscal anexada para ${s.nome}`); } }
+  function togglePago(id) { const s = saidasData.find(x => x.id === id); if (s) { s.pago = !s.pago; renderSaidas(); mostrarToast(s.pago ? 'Baixa de pagamento registrada!' : 'Pagamento reaberto.'); } }
   function aprovarSaida(id) {
     const s = saidasData.find(x => x.id === id);
-    if (s) {
-      s.status = s.status === 'aprovado' ? 'trabalho' : 'aprovado';
-      renderSaidas();
-      mostrarToast(s.status === 'aprovado' ? `Linha aprovada para Auditoria / Lucro Real!` : 'Linha retornada para Trabalho.');
-    }
+    if (s) { s.status = s.status === 'aprovado' ? 'trabalho' : 'aprovado'; renderSaidas(); mostrarToast(s.status === 'aprovado' ? 'Enviado para o pacote do Contador!' : 'Retornado para Pendentes.'); }
   }
 
   function abrirModalScanner() { document.getElementById('modalScanner').classList.add('open'); }
   function abrirModalDisparo() { document.getElementById('modalDisparo').classList.add('open'); }
-  function abrirModalNotif() { mostrarToast('3 boletos vencem esta semana · Impressora 100% online'); }
   function fecharModais() { document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('open')); }
 
-  function simularOCR(nome, valor, tipo, cat, banco) {
+  function simularOCR(nome, valor, tipo, setor, banco) {
     fecharModais();
-    mostrarToast('IA leu o documento em 0,8s e lançou na fila!');
+    mostrarToast('IA leu a foto em 0,8s e lançou automaticamente!');
     if (tipo === 'ENTRADA') {
       entradas += valor;
-      pixData.unshift({ id: Date.now(), banco, data: 'Agora', nome, valor, cat, obs: 'Extraído por IA (Câmera)', semComp: false, status: 'pendente' });
-      atualizarKPIs();
-      renderPix();
-      mudarView('pix');
+      pixData.unshift({ id: Date.now(), banco, data: 'Agora', nome, bairro: 'Macaé', valor, pedido: '#PIX-IA', obs: 'Lido por IA via câmera', semComp: false, status: 'pendente' });
+      atualizarKPIs(); renderPix(); mudarView('pedidos');
     } else {
-      saidasTotal += valor;
-      notasFiscais += 1;
-      saidasData.unshift({ id: Date.now(), banco, data: 'Hoje', nome, doc: 'NF-e lida por IA', valor, desc: 'Capturado via Escâner IA', cat, cc: '1 - AÇOUGUE E DESOSSA', nota: true, recibo: false, status: 'trabalho' });
-      atualizarKPIs();
-      renderSaidas();
-      mudarView('saidas');
+      saidasTotal += valor; notasFiscais += 1;
+      saidasData.unshift({ id: Date.now(), banco, data: 'Hoje', nome, doc: 'NF-e lida por IA', valor, desc: 'Capturado pela câmera IA', setor, cc: '1 - AÇOUGUE', nota: true, pago: false, status: 'trabalho' });
+      atualizarKPIs(); renderSaidas(); mudarView('notas');
     }
   }
 
-  function executarComandoWpp(cmd) {
-    mostrarToast(`Comando ${cmd} enviado para o robô da loja!`);
-  }
+  function executarComandoWpp(cmd) { mostrarToast(`Comando ${cmd} enviado para o WhatsApp da loja!`); }
 
   function toggleRobo() {
     roboAtivo = !roboAtivo;
     document.getElementById('roboStatusTitle').textContent = roboAtivo ? 'Saudação Automática: ATIVA' : 'Saudação Automática: PAUSADA';
     document.getElementById('btnToggleRobo').textContent = roboAtivo ? 'Pausar' : 'Ativar';
-    mostrarToast(roboAtivo ? 'Comando #ativar enviado ao WhatsApp!' : 'Comando #pausar enviado ao WhatsApp!');
-  }
-
-  function atualizarTudo() {
-    mostrarToast('Dados sincronizados com Supabase e W-API.');
+    mostrarToast(roboAtivo ? 'Comando #ativar enviado ao robô!' : 'Comando #pausar enviado ao robô!');
   }
 
   function carregarCortePreset() {
@@ -1403,14 +1245,14 @@
 
   function exportarContador() {
     const linhas = [
-      'Tipo;Data;Nome/Fornecedor;Categoria;Valor (R$);Status',
-      ...pixData.map(p => `ENTRADA_PIX;${p.data};${p.nome};${p.cat};${p.valor.toFixed(2).replace('.',',')};${p.status.toUpperCase()}`),
-      ...saidasData.map(s => `SAIDA_NF;${s.data};${s.nome};${s.cat};-${s.valor.toFixed(2).replace('.',',')};${s.status.toUpperCase()}`),
+      'Tipo;Data;Nome/Fornecedor;Setor;Valor (R$);Status',
+      ...pixData.map(p => `PIX_DELIVERY;${p.data};${p.nome};${p.bairro};${p.valor.toFixed(2).replace('.',',')};${p.status.toUpperCase()}`),
+      ...saidasData.map(s => `NOTA_LUCRO_REAL;${s.data};${s.nome};${s.setor};-${s.valor.toFixed(2).replace('.',',')};${s.status.toUpperCase()}`),
     ].join('\n');
     const blob = new Blob([linhas], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'ACR_Gestor_LucroReal_Dez2026.csv';
+    a.download = 'CoisasDaRoca_LucroReal_Dez2026.csv';
     a.click();
     mostrarToast('Planilha Lucro Real baixada para o Contador!');
   }
