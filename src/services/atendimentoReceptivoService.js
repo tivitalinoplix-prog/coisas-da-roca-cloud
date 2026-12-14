@@ -284,7 +284,7 @@ function verificarExpedienteLojaBRT() {
   const minuto = parseInt(agora.toLocaleTimeString('pt-BR', { ...opcoes, minute: '2-digit' }), 10);
   const diaSemana = agora.toLocaleDateString('en-US', { ...opcoes, weekday: 'short' });
   const mes = agora.toLocaleDateString('en-US', { ...opcoes, month: 'numeric' });
-  const diaDoMes = parseInt(agora.toLocaleTimeString('pt-BR', { ...opcoes, day: 'numeric' }), 10);
+  const diaDoMes = parseInt(agora.toLocaleDateString('en-US', { ...opcoes, day: 'numeric' }), 10);
   const minutos = hora * 60 + minuto;
 
   let aberto = false;
@@ -293,8 +293,11 @@ function verificarExpedienteLojaBRT() {
   if (diaSemana === 'Sun') {
     const isDezembro = mes === '12';
     const domingoDezembroValido = isDezembro && [6, 13, 20, 27].includes(diaDoMes);
-    if (domingoDezembroValido && minutos >= 9 * 60 && minutos <= 14 * 60) {
+    if (domingoDezembroValido && minutos >= 8 * 60 && minutos <= 14 * 60) {
       aberto = true;
+    } else if (domingoDezembroValido && minutos < 8 * 60) {
+      aberto = false;
+      proximaAbertura = 'hoje às 08h00';
     } else {
       aberto = false;
       proximaAbertura = 'segunda-feira às 07h00';
@@ -302,6 +305,9 @@ function verificarExpedienteLojaBRT() {
   } else if (diaSemana === 'Sat') {
     if (minutos >= 8 * 60 && minutos <= 17 * 60) {
       aberto = true;
+    } else if (minutos < 8 * 60) {
+      aberto = false;
+      proximaAbertura = 'hoje às 08h00';
     } else {
       aberto = false;
       proximaAbertura = 'segunda-feira às 07h00';

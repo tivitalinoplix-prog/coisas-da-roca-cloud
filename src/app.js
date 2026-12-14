@@ -1402,6 +1402,27 @@ async function executarTurnoConsolidado(chaveCanonica) {
       sessaoAtiva.clienteNome = nomeCliente;
     }
 
+    // Evita mandar saudação de boas-vindas no meio de uma conversa/pedido já em andamento hoje
+    if (!jaCumprimentouAntes) {
+      const agoraMs = Date.now();
+      const hojeBRT = new Date(agoraMs).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+      const hist = Array.isArray(sessaoAtiva.historico) ? sessaoAtiva.historico : [];
+      const temInteracaoAnteriorHoje = hist.some((h) => {
+        if (!h || !h.timestamp) return false;
+        const d = new Date(h.timestamp);
+        if (Number.isNaN(d.getTime())) return false;
+        const mesmoDia = d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) === hojeBRT;
+        const ehAnterior = (agoraMs - d.getTime()) > 60 * 1000;
+        return mesmoDia && ehAnterior;
+      });
+      if (temInteracaoAnteriorHoje) {
+        jaCumprimentouAntes = true;
+        if (typeof redisService.registrarGreeting === 'function') {
+          await redisService.registrarGreeting(chavesGreeting).catch(() => {});
+        }
+      }
+    }
+
     const resultado = await processarMensagemReceptiva(textoConsolidado, sessaoAtiva, {
       nomeCliente: nomeCliente || sessaoAtiva.clienteNome || '',
       telefoneReal,
@@ -1457,8 +1478,7 @@ async function executarTurnoConsolidado(chaveCanonica) {
 
     if (supabaseService && typeof supabaseService.registrarConversa === 'function') {
       supabaseService.registrarConversa(payloadRegistro).catch(() => {});
-    }
-    if (db && typeof db.registrarConversa === 'function') {
+    } else if (db && typeof db.registrarConversa === 'function') {
       db.registrarConversa(payloadRegistro).catch(() => {});
     }
   } finally {

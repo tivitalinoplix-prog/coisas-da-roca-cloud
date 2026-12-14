@@ -38,6 +38,8 @@ const BLOQUEADOS_FALLBACK_ULTIMOS8 = [
   '98021154', // Gabriel Souza DAM (5522998021154)
   '91042115', // Gabriel Fome de Churrasco VIP B2B (5522991042115)
   '99884222', // Marciano (5522999884222)
+  '97270014', // Casa das Embalagens - Fornecedor (5522997270014)
+  '92697043', // Adriano Andrade Queijos - Fornecedor (5522992697043)
 ];
 
 function obterCaminhosCandidatosContatos() {
@@ -334,7 +336,8 @@ async function enviarMensagemIndividualHumanizada({
   origemCampanha = 'GERAL',
 }) {
   const cleanPhone = normalizarTelefoneCampanha(telefone) || String(telefone || '').replace(/[^0-9]/g, '');
-  if (!cleanPhone || cleanPhone.length < 10) {
+  if (!cleanPhone || !/^55\d{10,11}$/.test(cleanPhone)) {
+    console.log(`🚫 [Disparo Humanizado] Telefone fora do padrão BR ignorado: ${cleanPhone || telefone}`);
     return { sucesso: false, motivo: 'TELEFONE_INVALIDO' };
   }
 
