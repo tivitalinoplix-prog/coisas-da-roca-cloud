@@ -51,7 +51,7 @@ function extrairDadosDeComandaEscPosBase64(base64Str = '') {
 
     return { formaPagamento, itens };
   } catch (_) {
-    return { formaPagamento, itens: [] };
+    return { formaPagamento: '', itens: [] };
   }
 }
 
