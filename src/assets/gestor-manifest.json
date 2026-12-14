@@ -1,0 +1,15 @@
+{
+  "name": "ACR Gestor — Coisas da Roça",
+  "short_name": "ACR Gestor",
+  "start_url": "/gestor",
+  "display": "standalone",
+  "background_color": "#6E1414",
+  "theme_color": "#6E1414",
+  "icons": [
+    {
+      "src": "/assets/logo_coisas_da_roca.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#6E1414" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="ACR Gestor" />
+<link rel="manifest" href="/assets/gestor-manifest.json" />
+<link rel="apple-touch-icon" href="/assets/logo_coisas_da_roca.jpg" />
+<title>ACR Gestor — Coisas da Roça</title>
+<style>
+  :root {
+    --bordo: #6E1414;
+    --bordo-dark: #4A0C0C;
+    --bordo-light: #962222;
+    --dourado: #C88A2E;
+    --creme: #FAF6F0;
+    --card: #FFFFFF;
+    --borda: #E8DDD0;
+    --texto: #231F20;
+    --muted: #6C625B;
+    --verde: #1F6E4A;
+    --verde-bg: #E5F6EE;
+    --ambar: #B45309;
+    --ambar-bg: #FEF3DC;
+    --vermelho: #B91C1C;
+    --vermelho-bg: #FDE8E8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    background: #1C1615;
+    color: var(--texto);
+    display: flex;
+    justify-content: center;
+    min-height: 100vh;
+  }
+  .shell {
+    width: 100%;
+    max-width: 440px;
+    min-height: 100vh;
+    background: var(--creme);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    box-shadow: 0 0 40px rgba(0,0,0,0.45);
+    padding-bottom: 78px;
+  }
+
+  /* HEADER */
+  .topbar {
+    background: linear-gradient(135deg, var(--bordo-dark) 0%, var(--bordo) 65%, var(--bordo-light) 100%);
+    color: #FFFDF9;
+    padding: 16px 18px 18px 18px;
+    border-bottom: 3px solid var(--dourado);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .topbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .brand img {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid #F2D29B;
+    object-fit: cover;
+    background: #fff;
+  }
+  .brand-title { font-size: 16px; font-weight: 800; letter-spacing: -0.2px; }
+  .brand-sub { font-size: 11px; color: #F5E1C8; opacity: 0.92; }
+
+  .semaforo-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.28);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #FFF;
+  }
+  .semaforo-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #34D399;
+    box-shadow: 0 0 8px #34D399;
+  }
+
+  /* MAIN */
+  .main {
+    padding: 15px 15px 20px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .tab-panel { display: none; flex-direction: column; gap: 14px; animation: fadeIn 0.18s ease; }
+  .tab-panel.active { display: flex; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* CARDS & KPI */
+  .hero-saldo {
+    background: linear-gradient(135deg, #251B18 0%, #3A2621 100%);
+    color: #FFF;
+    border-radius: 16px;
+    padding: 16px 18px;
+    box-shadow: 0 8px 20px rgba(60,25,15,0.18);
+  }
+  .hero-saldo-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: #DFCBB5; font-weight: 700; }
+  .hero-saldo-val { font-size: 28px; font-weight: 800; margin: 4px 0 10px 0; letter-spacing: -0.5px; }
+  .hero-saldo-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mini-stat {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .mini-stat span { display: block; font-size: 10px; color: #DFCBB5; }
+  .mini-stat strong { font-size: 14px; color: #FFF; }
+  .mini-stat strong.up { color: #6EE7B7; }
+  .mini-stat strong.down { color: #FCA5A5; }
+
+  .cta-scanner {
+    width: 100%;
+    border: none;
+    background: linear-gradient(135deg, var(--bordo) 0%, var(--bordo-light) 100%);
+    color: #FFF;
+    padding: 14px 16px;
+    border-radius: 14px;
+    font-size: 14px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    cursor: pointer;
+    box-shadow: 0 6px 16px rgba(110,20,20,0.28);
+  }
+  .cta-scanner:active { transform: scale(0.985); }
+
+  .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--borda);
+    border-radius: 13px;
+    padding: 12px 13px;
+    box-shadow: 0 2px 6px rgba(80,45,20,0.04);
+  }
+  .kpi-card small { font-size: 10.5px; color: var(--muted); font-weight: 600; display: block; }
+  .kpi-card strong { font-size: 19px; color: var(--texto); font-weight: 800; display: block; margin-top: 2px; }
+  .kpi-tag {
+    display: inline-block;
+    margin-top: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .tag-green { background: var(--verde-bg); color: var(--verde); }
+  .tag-amber { background: var(--ambar-bg); color: var(--ambar); }
+  .tag-red { background: var(--vermelho-bg); color: var(--vermelho); }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--borda);
+    border-radius: 14px;
+    padding: 14px 15px;
+    box-shadow: 0 2px 8px rgba(80,45,20,0.045);
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .card-head h3 { font-size: 13.5px; font-weight: 800; color: var(--bordo); }
+  .card-head span { font-size: 11px; color: var(--muted); font-weight: 600; }
+
+  /* LISTA BOLETOS */
+  .bill-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid #F2EAE0;
+  }
+  .bill-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .bill-info strong { display: block; font-size: 13px; color: var(--texto); }
+  .bill-info small { font-size: 11px; color: var(--muted); }
+  .bill-right { text-align: right; }
+  .bill-right strong { display: block; font-size: 13.5px; color: var(--texto); margin-bottom: 4px; }
+  .btn-mini {
+    border: 1px solid var(--borda);
+    background: #FAF6F0;
+    color: var(--bordo);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .btn-mini.paid { background: var(--verde-bg); color: var(--verde); border-color: #B7E4CE; }
+
+  /* ESCÂNER IA */
+  .scan-zone {
+    border: 2px dashed #C88A2E;
+    background: linear-gradient(135deg, #FFFBF2 0%, #FDF3DF 100%);
+    border-radius: 14px;
+    padding: 18px 14px;
+    text-align: center;
+  }
+  .scan-zone h4 { font-size: 14px; font-weight: 800; color: #7C4A08; margin-bottom: 4px; }
+  .scan-zone p { font-size: 11.5px; color: #6B4D1E; margin-bottom: 12px; }
+  .demo-btns { display: flex; flex-direction: column; gap: 7px; }
+  .demo-btn {
+    border: 1px solid #DFB56A;
+    background: #FFF;
+    color: #4E2F05;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .demo-btn:active { background: #FDF3DF; }
+
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
+  .field input, .field select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #DDD1C2;
+    border-radius: 10px;
+    font-size: 14px;
+    background: #FFFEFC;
+    color: var(--texto);
+    font-weight: 600;
+  }
+  .btn-primary {
+    width: 100%;
+    border: none;
+    background: var(--verde);
+    color: #FFF;
+    padding: 13px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .btn-secondary {
+    width: 100%;
+    border: 1.5px solid var(--bordo);
+    background: #FFF;
+    color: var(--bordo);
+    padding: 11px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  /* CALCULADORA QUEBRA */
+  .result-box {
+    background: linear-gradient(135deg, #6E1414 0%, #8E1E1E 100%);
+    color: #FFF;
+    border-radius: 14px;
+    padding: 15px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .result-cell span { display: block; font-size: 10.5px; color: #F7DEC4; }
+  .result-cell strong { font-size: 20px; font-weight: 800; }
+  .result-cell.full {
+    grid-column: 1 / -1;
+    border-top: 1px solid rgba(255,255,255,0.2);
+    padding-top: 9px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* STATUS LOJA */
+  .status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 0;
+    border-bottom: 1px solid #F2EAE0;
+    font-size: 12.5px;
+  }
+  .status-row:last-child { border-bottom: none; }
+
+  /* BOTTOM NAV */
+  .bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 100%;
+    max-width: 440px;
+    background: #FFFFFF;
+    border-top: 1px solid var(--borda);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 6px 4px 10px 4px;
+    z-index: 30;
+    box-shadow: 0 -4px 16px rgba(0,0,0,0.07);
+  }
+  .nav-btn {
+    border: none;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #847870;
+    cursor: pointer;
+    padding: 4px 2px;
+  }
+  .nav-btn .ico { font-size: 19px; line-height: 1; }
+  .nav-btn.active { color: var(--bordo); }
+
+  /* TOAST */
+  .toast {
+    position: fixed;
+    top: 86px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-20px);
+    background: #173F35;
+    color: #FFF;
+    padding: 10px 16px;
+    border-radius: 12px;
+    font-size: 12.5px;
+    font-weight: 700;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.25s ease;
+    z-index: 50;
+    max-width: 90%;
+    text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="toast" id="toast">✅ Lançado com sucesso!</div>
+
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="brand">
+        <img src="/assets/logo_coisas_da_roca.jpg" alt="ACR" />
+        <div>
+          <div class="brand-title">ACR Gestor</div>
+          <div class="brand-sub">Olá, Diogo • Coisas da Roça</div>
+        </div>
+      </div>
+      <div class="semaforo-pill">
+        <span class="semaforo-dot"></span>
+        <span>Caixa Saudável</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- ==================== ABA 1: INÍCIO ==================== -->
+    <section class="tab-panel active" id="tab-inicio">
+      <div class="hero-saldo">
+        <div class="hero-saldo-label">Saldo Previsto do Mês (Lucro Real)</div>
+        <div class="hero-saldo-val" id="saldoVal">R$ 18.420,00</div>
+        <div class="hero-saldo-row">
+          <div class="mini-stat">
+            <span>Entradas (Dezembro)</span>
+            <strong class="up" id="entradasVal">+ R$ 46.850,00</strong>
+          </div>
+          <div class="mini-stat">
+            <span>Despesas / Notas Lidas</span>
+            <strong class="down" id="saidasVal">- R$ 28.430,00</strong>
+          </div>
+        </div>
+      </div>
+
+      <button class="cta-scanner" onclick="mudarAba('scanner')">
+        <span>📸</span>
+        <span>Escanear Nota, Boleto ou Pix com IA</span>
+      </button>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <small>Pedidos WhatsApp (Sem.)</small>
+          <strong>101</strong>
+          <span class="kpi-tag tag-green">100% impressos</span>
+        </div>
+        <div class="kpi-card">
+          <small>Encarte de Natal</small>
+          <strong>11 vendas</strong>
+          <span class="kpi-tag tag-green">246 envios • 3,7%</span>
+        </div>
+        <div class="kpi-card">
+          <small>Crédito Fiscal (Notas)</small>
+          <strong id="notasCount">34 notas</strong>
+          <span class="kpi-tag tag-amber">Pronto p/ Contador</span>
+        </div>
+        <div class="kpi-card">
+          <small>Endereços na Memória</small>
+          <strong>79 clientes</strong>
+          <span class="kpi-tag tag-green">+68% em 3 dias</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>📅 Boletos & Fornecedores da Semana</h3>
+          <span>Alerta WhatsApp ativo</span>
+        </div>
+        <div id="listaBoletos"></div>
+      </div>
+    </section>
+
+    <!-- ==================== ABA 2: ESCÂNER IA ==================== -->
+    <section class="tab-panel" id="tab-scanner">
+      <div class="scan-zone">
+        <h4>📸 Escâner Inteligente (Estilo LEVI)</h4>
+        <p>Aponte a câmera para a nota do frigorífico, boleto ou comprovante Pix. A IA lê tudo e guarda para o Lucro Real.</p>
+        <input type="file" accept="image/*" capture="environment" id="fotoInput" style="display:none" onchange="simularLeituraFotoReal()" />
+        <button class="cta-scanner" style="margin-bottom:10px;" onclick="document.getElementById('fotoInput').click()">
+          <span>📷</span><span>Abrir Câmera / Escolher Foto</span>
+        </button>
+        <div class="demo-btns">
+          <button class="demo-btn" onclick="preencherDemo('Frigorífico Boi Bom (Bovino)', '4890.00', 'SAIDA', 'Fornecedor Carnes (Lucro Real)', '18/12/2026')">
+            <span>🥩 Simular: Nota Frigorífico Boi Bom</span><strong>R$ 4.890</strong>
+          </button>
+          <button class="demo-btn" onclick="preencherDemo('Casa das Embalagens', '620.50', 'SAIDA', 'Insumos & Embalagens', '16/12/2026')">
+            <span>📦 Simular: Boleto Embalagens</span><strong>R$ 620,50</strong>
+          </button>
+          <button class="demo-btn" onclick="preencherDemo('Pix Cliente Eliane Menezes', '448.18', 'ENTRADA', 'Venda Delivery Pix', 'Hoje')">
+            <span>💚 Simular: Comprovante Pix WhatsApp</span><strong>+ R$ 448,18</strong>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>🤖 Dados Extraídos pela IA</h3>
+          <span id="scanBadge" style="color:var(--verde);">Pronto p/ conferir</span>
+        </div>
+        <div class="field">
+          <label>Fornecedor / Cliente</label>
+          <input id="fNome" placeholder="Ex.: Frigorífico Boi Bom" />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="field">
+            <label>Valor (R$)</label>
+            <input id="fValor" type="number" step="0.01" placeholder="0.00" />
+          </div>
+          <div class="field">
+            <label>Tipo</label>
+            <select id="fTipo">
+              <option value="SAIDA">Saída / Despesa</option>
+              <option value="ENTRADA">Entrada / Pix</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="field">
+            <label>Categoria (Lucro Real)</label>
+            <input id="fCat" placeholder="Fornecedor Carnes" />
+          </div>
+          <div class="field">
+            <label>Vencimento / Data</label>
+            <input id="fData" placeholder="18/12/2026" />
+          </div>
+        </div>
+        <button class="btn-primary" onclick="salvarLancamento()">✅ Confirmar e Lançar no Caixa</button>
+      </div>
+    </section>
+
+    <!-- ==================== ABA 3: MARGEM & QUEBRA ==================== -->
+    <section class="tab-panel" id="tab-margem">
+      <div class="card">
+        <div class="card-head">
+          <h3>🥩 Calculadora de Quebra & Margem Real</h3>
+          <span>Desossa / Limpeza</span>
+        </div>
+        <div class="field">
+          <label>Corte</label>
+          <select id="corteSelect" onchange="carregarCortePreset()">
+            <option value="patinho">Patinho Bovino (Quebra média 18%)</option>
+            <option value="alcatra">Alcatra Completa (Quebra média 22%)</option>
+            <option value="contra">Contra Filé (Quebra média 15%)</option>
+            <option value="costela">Costela Bovina (Quebra média 25%)</option>
+            <option value="picanha">Picanha (Quebra média 10%)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Preço pago no Frigorífico (R$/kg)</label>
+          <input id="custoKg" type="number" step="0.10" value="32.50" oninput="calcQuebra()" />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="field">
+            <label>Quebra / Apara (%)</label>
+            <input id="quebraPct" type="number" value="18" oninput="calcQuebra()" />
+          </div>
+          <div class="field">
+            <label>Margem Desejada (%)</label>
+            <input id="margemPct" type="number" value="35" oninput="calcQuebra()" />
+          </div>
+        </div>
+
+        <div class="result-box">
+          <div class="result-cell">
+            <span>Custo Real pós-limpeza</span>
+            <strong id="resCustoReal">R$ 39,63</strong>
+          </div>
+          <div class="result-cell">
+            <span>Preço Sugerido Balcão</span>
+            <strong id="resPrecoVenda">R$ 53,50</strong>
+          </div>
+          <div class="result-cell full">
+            <span>Lucro Bruto Real por kg</span>
+            <strong id="resLucroKg" style="color:#6EE7B7;">+ R$ 13,87 / kg</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="background:#FFFBF2; border-color:#E5C78E;">
+        <p style="font-size:12px; color:#5D3B09; line-height:1.45;">
+          <strong>💡 Por que isso salva dinheiro no açougue?</strong><br/>
+          Se você compra a R$ 32,50 e tem 18% de perda na limpeza, vender a R$ 39,90 dá <strong>quase zero de lucro</strong>. Com o ACR Gestor você ajusta o preço do balcão em 5 segundos!
+        </p>
+      </div>
+    </section>
+
+    <!-- ==================== ABA 4: LOJA & CONTADOR ==================== -->
+    <section class="tab-panel" id="tab-loja">
+      <div class="card">
+        <div class="card-head">
+          <h3>⚡ Operação Ao Vivo (Integrada)</h3>
+          <span class="kpi-tag tag-green">Online 24h</span>
+        </div>
+        <div class="status-row"><span>🖨️ Impressora Térmica (MP-100S TH)</span><strong style="color:var(--verde);">ONLINE • 100%</strong></div>
+        <div class="status-row"><span>🤖 Inteligência Artificial (3 camadas)</span><strong style="color:var(--verde);">Gemini + Groq</strong></div>
+        <div class="status-row"><span>📱 WhatsApp Oficial da Loja</span><strong style="color:var(--verde);">Conectado</strong></div>
+        <div class="status-row"><span>📢 Base Elegível p/ Encarte</span><strong>1.571 clientes</strong></div>
+        <div class="status-row"><span>🔔 Alerta Queda de Impressora</span><strong style="color:var(--verde);">Ativo (&gt;20 min)</strong></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>📑 Pacote Mensal pro Contador (Lucro Real)</h3>
+          <span>Dezembro/2026</span>
+        </div>
+        <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">
+          Gera a planilha organizada com todas as notas escaneadas, fornecedores, entradas Pix e despesas dedutíveis pronta para enviar ao seu contador no WhatsApp.
+        </p>
+        <button class="btn-primary" onclick="exportarContador()">📥 Gerar Relatório do Contador (Excel/CSV)</button>
+        <button class="btn-secondary" style="margin-top:8px;" onclick="mostrarToast('📲 Resumo diário enviado para o WhatsApp do Diogo!')">📲 Enviar Resumo no WhatsApp Agora</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" id="nav-inicio" onclick="mudarAba('inicio')">
+      <span class="ico">🏠</span><span>Início</span>
+    </button>
+    <button class="nav-btn" id="nav-scanner" onclick="mudarAba('scanner')">
+      <span class="ico">📸</span><span>Escâner IA</span>
+    </button>
+    <button class="nav-btn" id="nav-margem" onclick="mudarAba('margem')">
+      <span class="ico">🥩</span><span>Margem</span>
+    </button>
+    <button class="nav-btn" id="nav-loja" onclick="mudarAba('loja')">
+      <span class="ico">📊</span><span>Loja</span>
+    </button>
+  </nav>
+</div>
+
+<script>
+  let entradas = 46850.00;
+  let saidas = 28430.00;
+  let notas = 34;
+
+  const boletos = [
+    { id: 1, nome: 'Frigorífico Serra Azul', cat: 'Carnes Bovinas • Lucro Real', venc: 'Vence Hoje (14/12)', valor: 3450.00, pago: false },
+    { id: 2, nome: 'Adriano Andrade Queijos', cat: 'Mercearia Artesanal', venc: 'Vence 16/12', valor: 890.00, pago: false },
+    { id: 3, nome: 'Energia Enel Macaé', cat: 'Câmara Fria / Loja', venc: 'Vence 18/12', valor: 2140.00, pago: false },
+    { id: 4, nome: 'Distribuidora Água Areia Branca', cat: 'Galões 20L', venc: 'Pago 12/12', valor: 540.00, pago: true },
+  ];
+
+  function fmtBRL(v) {
+    return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+
+  function atualizarTotais() {
+    document.getElementById('entradasVal').textContent = '+ ' + fmtBRL(entradas);
+    document.getElementById('saidasVal').textContent = '- ' + fmtBRL(saidas);
+    document.getElementById('saldoVal').textContent = fmtBRL(entradas - saidas);
+    document.getElementById('notasCount').textContent = notas + ' notas';
+  }
+
+  function renderBoletos() {
+    const el = document.getElementById('listaBoletos');
+    el.innerHTML = boletos.map(b => `
+      <div class="bill-item">
+        <div class="bill-info">
+          <strong>${b.nome}</strong>
+          <small>${b.cat} • ${b.venc}</small>
+        </div>
+        <div class="bill-right">
+          <strong>${fmtBRL(b.valor)}</strong>
+          <button class="btn-mini ${b.pago ? 'paid' : ''}" onclick="alternarPago(${b.id})">
+            ${b.pago ? '✓ Pago' : 'Dar Baixa'}
+          </button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function alternarPago(id) {
+    const b = boletos.find(x => x.id === id);
+    if (!b) return;
+    b.pago = !b.pago;
+    renderBoletos();
+    mostrarToast(b.pago ? `✅ Baixa registrada: ${b.nome}` : `↩️ Reaberto: ${b.nome}`);
+  }
+
+  function mudarAba(aba) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById('tab-' + aba).classList.add('active');
+    document.getElementById('nav-' + aba).classList.add('active');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function mostrarToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2800);
+  }
+
+  function preencherDemo(nome, valor, tipo, cat, data) {
+    document.getElementById('scanBadge').textContent = '✨ Lido pela IA em 0.9s';
+    document.getElementById('fNome').value = nome;
+    document.getElementById('fValor').value = valor;
+    document.getElementById('fTipo').value = tipo;
+    document.getElementById('fCat').value = cat;
+    document.getElementById('fData').value = data;
+    mostrarToast('🤖 IA extraiu os dados da nota! Confira e salve.');
+  }
+
+  function simularLeituraFotoReal() {
+    mostrarToast('🔍 Lendo imagem com Gemini Vision...');
+    setTimeout(() => {
+      preencherDemo('Nota Fiscal Capturada (Câmera)', '1285.40', 'SAIDA', 'Fornecedor Carnes (Lucro Real)', '19/12/2026');
+    }, 900);
+  }
+
+  function salvarLancamento() {
+    const nome = document.getElementById('fNome').value.trim();
+    const valor = parseFloat(document.getElementById('fValor').value);
+    const tipo = document.getElementById('fTipo').value;
+    const cat = document.getElementById('fCat').value.trim() || 'Geral';
+    const data = document.getElementById('fData').value.trim() || 'Hoje';
+    if (!nome || !valor || valor <= 0) {
+      mostrarToast('⚠️ Escolha uma nota demo ou preencha nome e valor.');
+      return;
+    }
+    if (tipo === 'ENTRADA') {
+      entradas += valor;
+    } else {
+      saidas += valor;
+      notas += 1;
+      boletos.unshift({ id: Date.now(), nome, cat, venc: 'Vence ' + data, valor, pago: false });
+    }
+    atualizarTotais();
+    renderBoletos();
+    document.getElementById('fNome').value = '';
+    document.getElementById('fValor').value = '';
+    mudarAba('inicio');
+    mostrarToast(`✅ ${nome} (${fmtBRL(valor)}) salvo no caixa!`);
+  }
+
+  function carregarCortePreset() {
+    const presets = {
+      patinho: [32.5, 18, 35],
+      alcatra: [35.9, 22, 35],
+      contra: [38.0, 15, 32],
+      costela: [21.5, 25, 40],
+      picanha: [56.0, 10, 30],
+    };
+    const [c, q, m] = presets[document.getElementById('corteSelect').value] || [32.5, 18, 35];
+    document.getElementById('custoKg').value = c.toFixed(2);
+    document.getElementById('quebraPct').value = q;
+    document.getElementById('margemPct').value = m;
+    calcQuebra();
+  }
+
+  function calcQuebra() {
+    const custo = parseFloat(document.getElementById('custoKg').value) || 0;
+    const quebra = Math.min(80, Math.max(0, parseFloat(document.getElementById('quebraPct').value) || 0));
+    const margem = Math.max(0, parseFloat(document.getElementById('margemPct').value) || 0);
+    const custoReal = custo / (1 - quebra / 100);
+    const precoVenda = custoReal * (1 + margem / 100);
+    const lucroKg = precoVenda - custoReal;
+    document.getElementById('resCustoReal').textContent = fmtBRL(custoReal);
+    document.getElementById('resPrecoVenda').textContent = fmtBRL(precoVenda);
+    document.getElementById('resLucroKg').textContent = '+ ' + fmtBRL(lucroKg) + ' / kg';
+  }
+
+  function exportarContador() {
+    const linhas = [
+      'Data/Vencimento;Fornecedor;Categoria;Valor (R$);Status',
+      ...boletos.map(b => `${b.venc};${b.nome};${b.cat};${b.valor.toFixed(2).replace('.',',')};${b.pago ? 'PAGO' : 'A PAGAR'}`)
+    ].join('\n');
+    const blob = new Blob([linhas], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ACR_Gestor_Contador_Dezembro_2026.csv';
+    a.click();
+    mostrarToast('📥 Planilha Lucro Real baixada pro Contador!');
+  }
+
+  atualizarTotais();
+  renderBoletos();
+  calcQuebra();
+</script>
+</body>
+</html>

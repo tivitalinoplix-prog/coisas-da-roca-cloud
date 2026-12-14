@@ -208,6 +208,9 @@ app.use(cors());
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use('/assets', express.static(path.join(__dirname, 'assets')));
+app.get(['/gestor', '/gestor/'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'assets', 'gestor.html'));
+});
 
 const PORT = process.env.PORT || 3001;
 const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY || 'coisasdaroca_internal_caixa1_secret_2026';
