@@ -3,8 +3,8 @@
   "short_name": "ACR Gestor",
   "start_url": "/gestor",
   "display": "standalone",
-  "background_color": "#6E1414",
-  "theme_color": "#6E1414",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
   "icons": [
     {
       "src": "/assets/logo_coisas_da_roca.jpg",
