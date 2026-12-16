@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Worker Invisível de Impressão Térmica Nativo em PowerShell para Caixa 1 (Coisas da Roça)
     100% Nativo (Zero dependência de Node.js).
@@ -13,7 +13,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$ServerUrl = "https://coisasdaroca-core-production.up.railway.app",
+    [string]$ServerUrl = "https://coisasdaroca-core.onrender.com",
     [string]$ApiKey = "coisasdaroca_internal_caixa1_secret_2026",
     [string]$PrinterName = "MP-100S TH",
     [int]$CooldownSegundos = 10,

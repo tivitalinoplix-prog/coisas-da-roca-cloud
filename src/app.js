@@ -2264,7 +2264,7 @@ Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
 $pasta = "C:\\CoisasDaRoca"
 if (!(Test-Path $pasta)) { New-Item -ItemType Directory -Path $pasta -Force | Out-Null }
 
-$urlWorker = "https://coisasdaroca-core-production.up.railway.app/worker-caixa1.ps1"
+$urlWorker = "https://coisasdaroca-core.onrender.com/worker-caixa1.ps1"
 $destinoWorker = "$pasta\\worker_impressao_caixa1.ps1"
 
 Write-Host "Baixando script atualizado do worker..." -ForegroundColor Yellow
