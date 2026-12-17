@@ -17,6 +17,21 @@ const redisService = require('./services/redisService');
 const visaoComandosService = require('./services/visaoComandosService');
 const pesagemPixService = require('./services/pesagemPixService');
 const { executarFechamentoExpediente } = require('./services/fechamentoExpedienteService');
+const { criarRotasGestorWhatsapp } = require('./routes/gestorWhatsappRoutes');
+
+let disparoHumanizadoService = null;
+try {
+  disparoHumanizadoService = require('./services/disparoHumanizadoService');
+} catch (e) {
+  console.warn('[app] disparoHumanizadoService.js indisponível:', e.message);
+}
+
+let campanhasCatalogo = null;
+try {
+  campanhasCatalogo = require('./services/campanhasCatalogo');
+} catch (e) {
+  console.warn('[app] campanhasCatalogo.js indisponível:', e.message);
+}
 
 let operacoesHibridasDiogoService = null;
 try {
@@ -2154,7 +2169,7 @@ function registrarPollerImpressao(req) {
   return { ip, host, printer, pid, version };
 }
 
-app.get('/api/impressao/pollers', autenticarWorkerInterno, (req, res) => {
+function obterPollersAtivos() {
   const agora = Date.now();
   const ativos = [];
   for (const [k, info] of pollersImpressaoAtivos.entries()) {
@@ -2165,6 +2180,11 @@ app.get('/api/impressao/pollers', autenticarWorkerInterno, (req, res) => {
     }
   }
   ativos.sort((a, b) => b.ultimoPollMs - a.ultimoPollMs);
+  return ativos;
+}
+
+app.get('/api/impressao/pollers', autenticarWorkerInterno, (req, res) => {
+  const ativos = obterPollersAtivos();
   res.json({ total: ativos.length, pollers: ativos });
 });
 
@@ -2506,6 +2526,24 @@ app.post('/api/automacao/ativar', autenticarWorkerInterno, async (req, res) => {
   console.log('▶️ [app] Automação ATIVADA GLOBALMENTE via endpoint /api/automacao/ativar');
   res.json({ ok: true, pausado: false, mensagem: 'Automação de atendimento ativada com sucesso.' });
 });
+
+app.use('/api/gestor', criarRotasGestorWhatsapp({
+  db,
+  redisService,
+  whatsappAdapter,
+  disparoHumanizadoService,
+  produtosService,
+  executarFechamentoExpediente,
+  sincronizarPausaGlobal,
+  setPausaGlobal: async (pausado) => {
+    pausaGlobalMemoria = Boolean(pausado);
+    if (redisService.definirPausaGlobal) {
+      await redisService.definirPausaGlobal(pausaGlobalMemoria);
+    }
+  },
+  obterPollersAtivos,
+  campanhasCatalogo,
+}));
 
 app.get('/health', async (req, res) => {
   const automacaoPausada = await sincronizarPausaGlobal();

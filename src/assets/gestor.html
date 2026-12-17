@@ -125,6 +125,66 @@
     font-size: 11px; font-weight: 600; color: var(--ink-2);
   }
   .dot-live { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  .dot-off { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .dot-muted { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-2); }
+
+  /* Switch tátil para Robô e Faltas */
+  .switch {
+    position: relative; display: inline-flex; align-items: center;
+    width: 44px; height: 24px; flex-shrink: 0; cursor: pointer;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch-track {
+    width: 100%; height: 100%; border-radius: 999px;
+    background: var(--border-strong); transition: background 180ms var(--ease);
+    position: relative;
+  }
+  .switch-track::after {
+    content: ''; position: absolute; top: 3px; left: 3px;
+    width: 18px; height: 18px; border-radius: 50%; background: #FFF;
+    box-shadow: 0 1px 2px rgba(23, 20, 18, 0.2);
+    transition: transform 180ms var(--ease);
+  }
+  .switch input:checked + .switch-track { background: var(--ok); }
+  .switch.warn input:checked + .switch-track { background: var(--accent); }
+  .switch input:checked + .switch-track::after { transform: translateX(20px); }
+
+  .inline-textarea {
+    width: 100%; min-height: 82px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface);
+    padding: 10px 11px; font-size: 13px; color: var(--ink); font-family: inherit;
+    outline: none; resize: vertical; line-height: 1.45;
+  }
+  .inline-textarea:focus { border-color: var(--border-strong); }
+
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip-btn {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--ink-2);
+    border-radius: 999px; padding: 4px 10px; font-size: 11px; font-weight: 600;
+    cursor: pointer; transition: background 150ms var(--ease);
+  }
+  .chip-btn:active { background: var(--border); }
+
+  .thumb-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+  .thumb-item {
+    position: relative; width: 66px; height: 66px; border-radius: 10px;
+    overflow: hidden; border: 1px solid var(--border-strong); background: var(--surface-2);
+  }
+  .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb-actions {
+    position: absolute; inset: auto 0 0 0; display: flex; justify-content: space-between;
+    background: rgba(23, 20, 18, 0.72); padding: 2px 3px;
+  }
+  .thumb-btn {
+    border: none; background: transparent; color: #FFF; font-size: 10.5px; font-weight: 700;
+    cursor: pointer; padding: 1px 4px; line-height: 1.1;
+  }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 11px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border);
+    font-size: 12.5px; color: var(--ink-2);
+  }
+  .cmd-btn:disabled, .mini-btn:disabled { opacity: 0.55; cursor: not-allowed; }
   .icon-btn {
     width: 34px; height: 34px; border-radius: 10px;
     border: none; background: transparent; color: var(--ink-2);
@@ -476,7 +536,7 @@
       </div>
     </div>
     <div class="topbar-right">
-      <span class="live-pill"><span class="dot-live"></span>Online</span>
+      <span class="live-pill"><span class="dot-live" id="topbarLiveDot"></span><span id="topbarLiveText">Online</span></span>
       <button class="icon-btn" onclick="mostrarToast('3 contas vencem esta semana · Encarte 14h00 agendado')" aria-label="Notificações">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
         <span class="notif-dot"></span>
@@ -539,16 +599,16 @@
 
     <!-- Faixa horizontal editorial (substitui o grid 2x2 genérico) -->
     <div class="metric-strip">
-      <div class="metric-cell" onclick="mudarView('pedidos')">
-        <div class="m-val">101</div>
-        <div class="m-lbl">Comandas impressas</div>
+      <div class="metric-cell" onclick="mudarView('zap')">
+        <div class="m-val" id="resumoComandasHoje">--</div>
+        <div class="m-lbl">Comandas hoje</div>
       </div>
       <div class="metric-cell" onclick="mudarView('zap')">
-        <div class="m-val">11</div>
-        <div class="m-lbl">Vendas do encarte</div>
+        <div class="m-val" id="resumoDisparosHoje">--</div>
+        <div class="m-lbl">Disparos hoje</div>
       </div>
-      <div class="metric-cell" onclick="mudarView('pedidos')">
-        <div class="m-val">79</div>
+      <div class="metric-cell" onclick="mudarView('zap')">
+        <div class="m-val" id="resumoEnderecosSalvos">--</div>
         <div class="m-lbl">Endereços salvos</div>
       </div>
     </div>
@@ -556,23 +616,23 @@
     <div class="card">
       <div class="card-top">
         <div class="card-name">Operação do balcão</div>
-        <span class="meta-text"><span class="dot-live"></span>Estável</span>
+        <span class="meta-text"><span class="dot-live" id="resumoBalcaoDot"></span><span id="resumoBalcaoLabel">Estável</span></span>
       </div>
       <div>
         <div class="list-row">
           <span style="color:var(--muted);">Impressora térmica (MP-100S)</span>
-          <strong class="mono">Online · 3,8s</strong>
+          <strong class="mono" id="resumoImpressoraStatus">Verificando...</strong>
         </div>
         <div class="list-row">
           <span style="color:var(--muted);">Transcrição de áudios (IA)</span>
           <strong class="mono">3 camadas · R$ 0</strong>
         </div>
         <div class="list-row">
-          <span style="color:var(--muted);">Próximo lote do encarte</span>
-          <strong class="mono" style="color:var(--accent);">Hoje · 14h00</strong>
+          <span style="color:var(--muted);">Campanha / Encarte</span>
+          <strong class="mono" id="resumoEncarteStatus" style="color:var(--accent);">Carregando...</strong>
         </div>
       </div>
-      <div class="progress-track" title="Progresso do lote de Natal"><div class="progress-fill"></div></div>
+      <div class="progress-track" title="Progresso da campanha / cota diária"><div class="progress-fill" id="resumoEncarteBarra"></div></div>
       <button class="btn-ghost" onclick="exportarContador()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span>Exportar fechamento para o contador</span>
@@ -655,82 +715,104 @@
     <div id="saidasList" style="display:flex; flex-direction:column; gap:11px;"></div>
   </section>
 
-  <!-- ==================== ABA 4: CENTRAL WHATSAPP ==================== -->
+  <!-- ==================== ABA 4: CENTRAL WHATSAPP (REAL) ==================== -->
   <section class="view" id="view-zap">
-    <div class="page-head">
-      <h1>Central WhatsApp da loja</h1>
-      <div class="meta-line">
-        <span class="dot-live"></span>
-        <span>(22) 99762-1921</span>
-        <span>·</span>
-        <span class="mono">1.820 clientes</span>
+    <div class="page-head" style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
+      <div>
+        <h1>Central WhatsApp da loja</h1>
+        <div class="meta-line">
+          <span class="dot-live" id="zapStatusDot"></span>
+          <span>(22) 99762-1921</span>
+          <span>·</span>
+          <span class="mono" id="zapBaseResumo">Carregando base...</span>
+        </div>
       </div>
+      <button class="sq-btn" id="btnZapRefresh" onclick="carregarDadosGestor(true)" aria-label="Atualizar dados do WhatsApp">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+      </button>
     </div>
 
+    <!-- CARD 1: OPERAÇÃO DO BALCÃO (ROBÔ + IMPRESSORA) -->
     <div class="card">
       <div class="card-top">
-        <span class="tag-accent">Encarte programado</span>
-        <span class="mono" style="font-size:12px; font-weight:600; color:var(--ink-2);">Hoje · 14h00</span>
+        <div class="card-name">Operação do balcão</div>
+        <span class="tag-ok" id="zapRoboBadge">Ativo</span>
       </div>
-      <div class="card-name">Natal de Ofertas (12 páginas)</div>
-      <div class="card-sub">246 envios na sexta geraram 23 respostas e 11 pedidos diretos. Próximo lote anti-ban inicia às 14h00.</div>
-      <div class="actions-2">
-        <button class="mini-btn" onclick="executarComandoWpp('#programar_disparo status')">Ver progresso</button>
-        <button class="mini-btn" onclick="executarComandoWpp('#parar_disparo')">Pausar lote</button>
+      <div class="list-row">
+        <div>
+          <div style="font-weight:600; color:var(--ink);" id="roboStatusTitle">Robô Saudação &amp; Resumo</div>
+          <div class="card-sub" id="roboStatusSub">Escutadora e impressão em operação</div>
+        </div>
+        <label class="switch" aria-label="Alternar robô WhatsApp">
+          <input type="checkbox" id="switchRobo" checked onchange="toggleRoboReal()" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="list-row">
+        <div>
+          <div style="font-weight:600; color:var(--ink);">Impressora MP-100S TH</div>
+          <div class="card-sub mono" id="impDetalhe">Verificando sinal do caixa...</div>
+        </div>
+        <button class="cmd-btn" id="btnFechamentoApp" onclick="imprimirFechamentoApp()">Imprimir fechamento</button>
       </div>
     </div>
 
-    <div style="display:flex; flex-direction:column; gap:9px;">
-      <div class="cmd-card">
-        <div class="cmd-left">
-          <div class="cmd-ico accent">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-          </div>
-          <div>
-            <div class="cmd-title">Disparar vídeo ou oferta</div>
-            <div class="cmd-desc">Transmissão anti-ban e Status 24h</div>
-          </div>
-        </div>
-        <button class="cmd-btn accent" onclick="abrirModalDisparo()">Criar</button>
+    <!-- CARD 2: CAMPANHA & ENCARTE ANTI-BAN -->
+    <div class="card">
+      <div class="card-top">
+        <span class="tag-accent" id="campStatusTag">Sem campanha</span>
+        <span class="mono" id="campJanelaInfo" style="font-size:11.5px; font-weight:600; color:var(--ink-2);">--</span>
       </div>
-
-      <div class="cmd-card">
-        <div class="cmd-left">
-          <div class="cmd-ico">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-          </div>
-          <div>
-            <div class="cmd-title">Métricas do dia</div>
-            <div class="cmd-desc">Envia <span class="mono">#metricas</span> no WhatsApp</div>
-          </div>
-        </div>
-        <button class="cmd-btn" onclick="executarComandoWpp('#metricas')">Enviar</button>
+      <div class="card-name" id="campTitulo">Encarte &amp; Ofertas Anti-Ban</div>
+      <div class="card-sub" id="campResumoTexto">Nenhuma transmissão programada no momento. Crie um encarte multi-fotos ou reativação em 1 toque.</div>
+      <div class="progress-track"><div class="progress-fill" id="campBarra" style="width:0%;"></div></div>
+      <div style="display:flex; gap:7px; flex-wrap:wrap;">
+        <button class="mini-btn accent" style="flex:1.4;" onclick="abrirModalDisparo()">Criar encarte / oferta</button>
+        <button class="mini-btn" style="flex:0.8;" onclick="carregarDadosGestor(true)">Atualizar</button>
+        <button class="mini-btn" id="btnPararCampanha" style="flex:0.9; display:none;" onclick="pararCampanhaApp()">Pausar / Parar</button>
       </div>
+    </div>
 
-      <div class="cmd-card">
-        <div class="cmd-left">
-          <div class="cmd-ico">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          </div>
-          <div>
-            <div class="cmd-title">Fechamento na impressora</div>
-            <div class="cmd-desc">Imprime <span class="mono">#fechamento</span> na MP-100S</div>
-          </div>
+    <!-- CARD 3: FALTAS NO BALCÃO (1 TOQUE) -->
+    <div class="card">
+      <div class="card-top">
+        <div>
+          <div class="card-name">Faltas no balcão</div>
+          <div class="card-sub" id="faltasContadorTag">0 itens em falta agora</div>
         </div>
-        <button class="cmd-btn" onclick="executarComandoWpp('#fechamento')">Imprimir</button>
+        <button class="cmd-btn" id="btnLimparFaltas" style="display:none;" onclick="limparFaltasApp()">Liberar tudo</button>
       </div>
+      <div class="search-box">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="buscaRuptura" placeholder="Buscar corte ou produto do catálogo..." oninput="filtrarRupturasDebounce()" />
+      </div>
+      <div id="rupturasList"></div>
+      <button class="btn-ghost" id="btnVerTodosCortes" onclick="alternarMostrarTodosCortes()">Ver todos os 18 cortes</button>
+    </div>
 
-      <div class="cmd-card">
-        <div class="cmd-left">
-          <div class="cmd-ico">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-          </div>
-          <div>
-            <div class="cmd-title" id="roboStatusTitle">Saudação automática ativa</div>
-            <div class="cmd-desc">Alterna <span class="mono">#pausar</span> e <span class="mono">#ativar</span></div>
-          </div>
+    <!-- CARD 4: ÚLTIMAS COMANDAS -->
+    <div class="card">
+      <div class="card-top">
+        <div>
+          <div class="card-name">Últimas comandas</div>
+          <div class="card-sub" id="comandasResumoSub">Fila da MP-100S TH</div>
         </div>
-        <button class="cmd-btn" id="btnToggleRobo" onclick="toggleRobo()">Pausar</button>
+        <button class="cmd-btn" onclick="carregarComandasApp(true)">Atualizar</button>
+      </div>
+      <div id="comandasList"></div>
+    </div>
+
+    <!-- CARD 5: ESCUDO ANTI-BAN & AGENDA -->
+    <div class="card">
+      <div class="card-top">
+        <div class="card-name">Escudo anti-ban &amp; agenda</div>
+        <span class="tag mono" id="antiBanCotaTexto">0 / 250 hoje</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="antiBanBarra" style="width:0%;"></div></div>
+      <div class="card-sub" id="antiBanMetricas">Carregando base de clientes e janela comercial...</div>
+      <div class="actions-2">
+        <button class="mini-btn" onclick="baixarContatosVcf(7)">Baixar 7 dias (.vcf)</button>
+        <button class="mini-btn accent" onclick="baixarContatosVcf(0)">Baixar todos (.vcf)</button>
       </div>
     </div>
   </section>
@@ -866,28 +948,57 @@
   </div>
 </div>
 
-<!-- ==================== MODAL DISPARO WHATSAPP ==================== -->
+<!-- ==================== MODAL DISPARO WHATSAPP (REAL) ==================== -->
 <div class="modal-backdrop" id="modalDisparo" onclick="if(event.target===this) fecharModais()">
   <div class="modal-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head">
-      <h3>Nova transmissão anti-ban</h3>
+      <h3>Novo encarte ou oferta</h3>
       <button class="icon-btn" onclick="fecharModais()" aria-label="Fechar">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Formato</label>
-    <select class="inline-select">
-      <option>Vídeo do Status ou oferta rápida (#oferta)</option>
-      <option>Encarte multi-fotos até 15 páginas (#encarte)</option>
-      <option>Churrasco do fim de semana (#campanha churrasco)</option>
-      <option>Reposição galão água 20L (#campanha agua)</option>
+
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Título da campanha</label>
+    <input class="inline-input" id="disparoTitulo" placeholder="Ex: Ofertas de Quinta no Coisas da Roça" value="Encarte / Oferta Coisas da Roça" />
+
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Público-alvo</label>
+    <select class="inline-select" id="disparoCoorte">
+      <option value="OFERTA_RELAMPAGO_CHEFE">Todos os clientes elegíveis (anti-ban)</option>
+      <option value="REATIVACAO_D15">Sumidos +15 dias (Reativação)</option>
+      <option value="CHURRASCO_SEXTA">Clientes de Churrasco</option>
+      <option value="AGUA_20L">Reposição Água Mineral 20L</option>
     </select>
-    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Mensagem ({nome} personaliza cada cliente)</label>
-    <input class="inline-input" value="Olá {nome}! Confira a oferta especial de hoje no Coisas da Roça." />
+
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+      <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Fotos do encarte (opcional)</label>
+      <span class="mono" id="encarteFotosCount" style="font-size:11.5px; color:var(--muted);">0 / 15 fotos</span>
+    </div>
+    <input type="file" id="encarteFiles" accept="image/*" multiple style="display:none" onchange="adicionarFotosEncarte(this.files)" />
+    <button class="btn-ghost" type="button" onclick="document.getElementById('encarteFiles').click()">Selecionar fotos da galeria (até 15)</button>
+    <div class="thumb-grid" id="encarteThumbsGrid" style="display:none;"></div>
+
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Legenda / mensagem ({nome} personaliza cada cliente)</label>
+    <div class="chip-row">
+      <button class="chip-btn" type="button" onclick="inserirTagNomeDisparo()">+ {nome}</button>
+      <button class="chip-btn" type="button" onclick="aplicarTemplateDisparo('ENCARTE_OFERTAS')">Modelo Encarte</button>
+      <button class="chip-btn" type="button" onclick="aplicarTemplateDisparo('CHURRASCO_SEXTA')">Churrasco</button>
+      <button class="chip-btn" type="button" onclick="aplicarTemplateDisparo('AGUA_20L')">Água 20L</button>
+      <button class="chip-btn" type="button" onclick="aplicarTemplateDisparo('REATIVACAO_D15')">Reativação</button>
+    </div>
+    <textarea class="inline-textarea" id="disparoTexto">{Oi|Olá|Bom dia}, {nome}! Confira as ofertas fresquinhas do *Açougue e Mercearia Coisas da Roça*!</textarea>
+
+    <label class="toggle-row">
+      <span>Publicar também no Status 24h</span>
+      <input type="checkbox" id="disparoStatus24h" style="width:18px; height:18px; accent-color:var(--accent);" />
+    </label>
+
+    <label style="font-size:11.5px; color:var(--muted); font-weight:600;">Número para teste rápido</label>
+    <input class="inline-input mono" id="disparoTelTeste" value="5522999766763" placeholder="5522999766763" />
+
     <div class="actions-2">
-      <button class="mini-btn" onclick="fecharModais(); mostrarToast('Prévia enviada para o WhatsApp do Diogo')">Testar no meu Zap</button>
-      <button class="mini-btn accent" onclick="fecharModais(); mostrarToast('Transmissão programada em modo anti-ban')">Programar envio</button>
+      <button class="mini-btn" id="btnTestarDisparo" type="button" onclick="testarCampanhaApp()">Testar no Zap</button>
+      <button class="mini-btn accent" id="btnProgramarDisparo" type="button" onclick="programarCampanhaApp()">Programar Anti-Ban</button>
     </div>
   </div>
 </div>
@@ -951,6 +1062,9 @@
     document.getElementById('view-' + v).classList.add('active');
     document.getElementById('nav-' + v).classList.add('active');
     document.getElementById('topbarSub').textContent = subtitulos[v] || 'Coisas da Roça';
+    if (v === 'zap') {
+      carregarDadosGestor(false);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -1101,8 +1215,569 @@
   }
 
   function abrirModalScanner() { document.getElementById('modalScanner').classList.add('open'); }
-  function abrirModalDisparo() { document.getElementById('modalDisparo').classList.add('open'); }
+  function abrirModalDisparo() {
+    carregarTemplatesCampanhaApp();
+    renderThumbsEncarte();
+    document.getElementById('modalDisparo').classList.add('open');
+  }
   function fecharModais() { document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('open')); }
+
+  let mostrarTodosCortes = false;
+  let encarteImagensBase64 = [];
+  let templatesCampanhaMap = {};
+  let ultimoBuscaRupturaTimer = null;
+
+  function escHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  async function apiGestorJson(caminho, opcoes = {}) {
+    const resp = await fetch(`/api/gestor${caminho}`, {
+      headers: { 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
+      ...opcoes,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data?.ok === false) {
+      throw new Error(data?.error || `HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  function formatarHorarioBRT(isoStr) {
+    if (!isoStr) return '--:--';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return '--:--';
+    return d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function aplicarOverviewNaTela(data) {
+    if (!data) return;
+    const robo = data.robo || {};
+    const imp = data.impressora || {};
+    const camp = data.campanha || {};
+    const ab = data.antiBan || {};
+    const cmdHoje = data.comandasHoje || {};
+
+    roboAtivo = Boolean(robo.ativo);
+
+    // Topbar + Aba Resumo
+    const topDot = document.getElementById('topbarLiveDot');
+    const topTxt = document.getElementById('topbarLiveText');
+    if (topDot) topDot.className = roboAtivo ? 'dot-live' : 'dot-off';
+    if (topTxt) topTxt.textContent = roboAtivo ? 'Online' : 'Pausado';
+
+    const elCmd = document.getElementById('resumoComandasHoje');
+    const elDisp = document.getElementById('resumoDisparosHoje');
+    const elEnd = document.getElementById('resumoEnderecosSalvos');
+    if (elCmd && cmdHoje.total !== null) elCmd.textContent = String(cmdHoje.total);
+    if (elDisp) elDisp.textContent = `${ab.enviadosHoje || 0}/${ab.tetoDiario || 250}`;
+    if (elEnd && ab.enderecosSalvos !== null) elEnd.textContent = String(ab.enderecosSalvos);
+
+    const elBalDot = document.getElementById('resumoBalcaoDot');
+    const elBalLbl = document.getElementById('resumoBalcaoLabel');
+    const elResImp = document.getElementById('resumoImpressoraStatus');
+    const elResCamp = document.getElementById('resumoEncarteStatus');
+    const elResBar = document.getElementById('resumoEncarteBarra');
+
+    if (elBalDot) elBalDot.className = imp.online ? 'dot-live' : 'dot-off';
+    if (elBalLbl) elBalLbl.textContent = imp.online ? 'Estável' : 'Atenção caixa';
+    if (elResImp) {
+      elResImp.textContent = imp.online
+        ? `Online · ${imp.ultimoPingSeg ?? 0}s`
+        : 'Offline / verificar';
+    }
+    if (elResCamp) {
+      elResCamp.textContent = camp.ativa
+        ? `${camp.status} · ${camp.enviadosAcumulados || 0} env.`
+        : `${ab.enviadosHoje || 0}/${ab.tetoDiario || 250} hoje`;
+    }
+    if (elResBar) {
+      const pctRes = camp.metaTotal > 0
+        ? Math.min(100, Math.round(((camp.enviadosAcumulados || 0) / camp.metaTotal) * 100))
+        : Math.min(100, Math.round(((ab.enviadosHoje || 0) / (ab.tetoDiario || 250)) * 100));
+      elResBar.style.width = `${pctRes}%`;
+    }
+
+    // Aba WhatsApp - Cabeçalho
+    const zapDot = document.getElementById('zapStatusDot');
+    const zapBase = document.getElementById('zapBaseResumo');
+    if (zapDot) zapDot.className = robo.redisConectado ? 'dot-live' : 'dot-off';
+    if (zapBase) {
+      const eleg = ab.elegiveisBr !== null ? `${ab.elegiveisBr} elegíveis` : 'Base conectada';
+      const nomes = ab.comNome !== null ? ` · ${ab.comNome} c/ nome` : '';
+      zapBase.textContent = `${eleg}${nomes}`;
+    }
+
+    // Card 1: Robô e Impressora
+    const badgeRobo = document.getElementById('zapRoboBadge');
+    const swRobo = document.getElementById('switchRobo');
+    const titleRobo = document.getElementById('roboStatusTitle');
+    const subRobo = document.getElementById('roboStatusSub');
+    if (badgeRobo) {
+      badgeRobo.textContent = roboAtivo ? 'Ativo' : 'Pausado';
+      badgeRobo.className = roboAtivo ? 'tag-ok' : 'tag-warn';
+    }
+    if (swRobo) swRobo.checked = roboAtivo;
+    if (titleRobo) titleRobo.textContent = roboAtivo ? 'Robô Saudação & Resumo ativo' : 'Robô Saudação & Resumo pausado';
+    if (subRobo) subRobo.textContent = roboAtivo ? 'Escutadora e impressão em operação' : 'Somente leitura · comandos manuais liberados';
+
+    const elImpDet = document.getElementById('impDetalhe');
+    if (elImpDet) {
+      const pingTxt = imp.ultimoPingSeg !== null ? `há ${imp.ultimoPingSeg}s` : 'sem ping';
+      elImpDet.textContent = imp.online
+        ? `Online · ${imp.host || 'CAIXA'} (${imp.version || '-'}) · ${pingTxt}`
+        : `Sem sinal (${imp.host || 'CAIXA'}) · ${pingTxt}`;
+    }
+
+    // Card 2: Campanha
+    const cTag = document.getElementById('campStatusTag');
+    const cJan = document.getElementById('campJanelaInfo');
+    const cTit = document.getElementById('campTitulo');
+    const cTxt = document.getElementById('campResumoTexto');
+    const cBar = document.getElementById('campBarra');
+    const btnParar = document.getElementById('btnPararCampanha');
+
+    const mapStatusLabel = {
+      AGENDADA: 'Agendada',
+      EM_EXECUCAO: 'Em execução',
+      PAUSADA_JANELA: 'Pausa janela',
+      CONCLUIDA: 'Concluída',
+      CANCELADA: 'Cancelada',
+      NENHUMA: 'Sem campanha',
+    };
+    if (cTag) {
+      cTag.textContent = mapStatusLabel[camp.status] || camp.status || 'Sem campanha';
+      cTag.className = camp.ativa ? 'tag-accent' : (camp.status === 'CONCLUIDA' ? 'tag-ok' : 'tag');
+    }
+    if (cJan) {
+      cJan.textContent = camp.iniciarEmMs > Date.now()
+        ? `Inicia ${formatarHorarioBRT(camp.iniciarEmMs)}`
+        : (ab.janelaAberta ? 'Janela aberta' : `Próx: ${ab.proximaJanelaLabel || '-'}`);
+    }
+    if (cTit) cTit.textContent = camp.titulo || 'Encarte & Ofertas Anti-Ban';
+    if (cTxt) {
+      if (camp.status && camp.status !== 'NENHUMA') {
+        const pagTxt = camp.totalPaginas > 0 ? `${camp.totalPaginas} foto(s) · ` : '';
+        const metaStr = camp.metaTotal > 0 ? `${camp.enviadosAcumulados || 0} / ${camp.metaTotal}` : `${camp.enviadosAcumulados || 0}`;
+        cTxt.textContent = `${pagTxt}Enviados na campanha: ${metaStr} (lote até ${camp.loteDiarioMax || 250}/dia). ${camp.textoPreview || ''}`.trim();
+      } else {
+        cTxt.textContent = 'Nenhuma transmissão programada no momento. Crie um encarte multi-fotos ou reativação em 1 toque.';
+      }
+    }
+    if (cBar) {
+      const denom = camp.metaTotal > 0 ? camp.metaTotal : (ab.elegiveisBr || 250);
+      const pctCamp = camp.ativa && denom > 0
+        ? Math.min(100, Math.round(((camp.enviadosAcumulados || 0) / denom) * 100))
+        : 0;
+      cBar.style.width = `${pctCamp}%`;
+    }
+    if (btnParar) btnParar.style.display = camp.ativa ? 'inline-flex' : 'none';
+
+    // Card 5: Anti-ban
+    const elAbCota = document.getElementById('antiBanCotaTexto');
+    const elAbBar = document.getElementById('antiBanBarra');
+    const elAbMet = document.getElementById('antiBanMetricas');
+    const teto = ab.tetoDiario || 250;
+    const envHoje = ab.enviadosHoje || 0;
+    if (elAbCota) elAbCota.textContent = `${envHoje} / ${teto} hoje`;
+    if (elAbBar) elAbBar.style.width = `${Math.min(100, Math.round((envHoje / teto) * 100))}%`;
+    if (elAbMet) {
+      const janTxt = ab.janelaAberta ? 'Janela comercial aberta agora' : `Fora da janela · ${ab.proximaJanelaLabel || ''}`;
+      const baseTxt = ab.elegiveisBr !== null ? `Elegíveis: ${ab.elegiveisBr} · Opt-out (SAIR): ${ab.optOut ?? 0}` : 'Base ativa';
+      elAbMet.textContent = `${baseTxt} · ${janTxt}`;
+    }
+  }
+
+  async function carregarRupturasApp() {
+    const q = (document.getElementById('buscaRuptura')?.value || '').trim();
+    const el = document.getElementById('rupturasList');
+    const elCount = document.getElementById('faltasContadorTag');
+    const btnLimpar = document.getElementById('btnLimparFaltas');
+    const btnVerMais = document.getElementById('btnVerTodosCortes');
+    try {
+      const data = await apiGestorJson(`/rupturas${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+      const faltas = Array.isArray(data.faltas) ? data.faltas : [];
+      if (elCount) elCount.textContent = `${faltas.length} ${faltas.length === 1 ? 'item em falta agora' : 'itens em falta agora'}`;
+      if (btnLimpar) btnLimpar.style.display = faltas.length > 0 ? 'inline-flex' : 'none';
+
+      let listaExibir = [];
+      if (q.length >= 2) {
+        const qNorm = q.toLowerCase();
+        const rapidosFilt = (data.cortesRapidos || []).filter((c) => c.nome.toLowerCase().includes(qNorm));
+        listaExibir = [...rapidosFilt, ...(data.catalogoBusca || [])];
+        if (btnVerMais) btnVerMais.style.display = 'none';
+      } else {
+        const todos = data.cortesRapidos || [];
+        listaExibir = mostrarTodosCortes ? todos : todos.slice(0, 6);
+        if (btnVerMais) {
+          btnVerMais.style.display = todos.length > 6 ? 'inline-flex' : 'none';
+          btnVerMais.textContent = mostrarTodosCortes ? 'Mostrar menos cortes' : `Ver todos os ${todos.length} cortes`;
+        }
+      }
+
+      if (!el) return;
+      if (!listaExibir.length) {
+        el.innerHTML = `<div class="card-sub" style="padding:10px 0; text-align:center;">Nenhum corte ou produto encontrado para "${escHtml(q)}".</div>`;
+        return;
+      }
+
+      el.innerHTML = listaExibir.map((item) => `
+        <div class="list-row">
+          <div>
+            <div style="font-weight:600; color:var(--ink);">${escHtml(item.nome)}</div>
+            <div class="card-sub" style="color:${item.emFalta ? 'var(--accent)' : 'var(--ok)'};">
+              ${item.emFalta ? 'Em falta no balcão' : 'Disponível'}
+              ${item.preco > 0 ? ` · ${fmtBRL(Number(item.preco))}` : ''}
+            </div>
+          </div>
+          <label class="switch warn">
+            <input type="checkbox" ${item.emFalta ? 'checked' : ''} data-item="${escHtml(item.nome)}" onchange="toggleRupturaInput(this)" />
+            <span class="switch-track"></span>
+          </label>
+        </div>
+      `).join('');
+    } catch (err) {
+      if (el) el.innerHTML = `<div class="card-sub">Erro ao carregar faltas: ${escHtml(err.message)}</div>`;
+    }
+  }
+
+  function filtrarRupturasDebounce() {
+    clearTimeout(ultimoBuscaRupturaTimer);
+    ultimoBuscaRupturaTimer = setTimeout(() => carregarRupturasApp(), 280);
+  }
+
+  function alternarMostrarTodosCortes() {
+    mostrarTodosCortes = !mostrarTodosCortes;
+    carregarRupturasApp();
+  }
+
+  async function toggleRupturaInput(inputEl) {
+    const item = inputEl?.dataset?.item || '';
+    const emFalta = Boolean(inputEl?.checked);
+    if (!item) return;
+    inputEl.disabled = true;
+    try {
+      await apiGestorJson('/rupturas/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ item, emFalta }),
+      });
+      mostrarToast(emFalta ? `${item} marcado em falta` : `${item} liberado no balcão`);
+      await carregarRupturasApp();
+    } catch (err) {
+      inputEl.checked = !emFalta;
+      mostrarToast(`Erro: ${err.message}`);
+    } finally {
+      inputEl.disabled = false;
+    }
+  }
+
+  async function limparFaltasApp() {
+    try {
+      await apiGestorJson('/rupturas/limpar', { method: 'POST', body: '{}' });
+      mostrarToast('Todas as faltas foram liberadas');
+      await carregarRupturasApp();
+    } catch (err) {
+      mostrarToast(`Erro ao liberar faltas: ${err.message}`);
+    }
+  }
+
+  async function carregarComandasApp(notificar = false) {
+    const el = document.getElementById('comandasList');
+    const sub = document.getElementById('comandasResumoSub');
+    if (!el) return;
+    try {
+      const data = await apiGestorJson('/comandas?limit=8');
+      const itens = Array.isArray(data.itens) ? data.itens : [];
+      if (sub) sub.textContent = `Últimas ${itens.length} da fila MP-100S TH`;
+      if (!itens.length) {
+        el.innerHTML = '<div class="card-sub" style="padding:10px 0; text-align:center;">Nenhuma comanda na fila ainda.</div>';
+        return;
+      }
+      el.innerHTML = itens.map((c) => {
+        const st = String(c.status || 'PENDENTE').toUpperCase();
+        const clsTag = st === 'IMPRESSO' ? 'tag-ok' : (st === 'ERRO' ? 'tag-accent' : 'tag-warn');
+        const hora = formatarHorarioBRT(c.criado_em);
+        return `
+          <div class="list-row" style="gap:8px;">
+            <div style="min-width:0;">
+              <div style="font-weight:600; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                <span class="mono">#${escHtml(c.pedido_id)}</span> · ${escHtml(c.cliente_nome || 'Balcão')}
+              </div>
+              <div class="tags-row" style="margin-top:4px;">
+                <span class="mono card-sub">${escHtml(hora)}</span>
+                <span class="${clsTag}">${escHtml(st)}</span>
+              </div>
+            </div>
+            <button class="cmd-btn" data-id="${escHtml(c.id)}" data-pedido="${escHtml(c.pedido_id)}" onclick="reimprimirComandaBtn(this)">Reimprimir</button>
+          </div>
+        `;
+      }).join('');
+      if (notificar) mostrarToast('Fila de comandas atualizada');
+    } catch (err) {
+      el.innerHTML = `<div class="card-sub">Erro ao carregar comandas: ${escHtml(err.message)}</div>`;
+    }
+  }
+
+  async function reimprimirComandaBtn(btn) {
+    const id = btn?.dataset?.id;
+    const ped = btn?.dataset?.pedido || '';
+    if (!id) return;
+    btn.disabled = true;
+    const origTxt = btn.textContent;
+    btn.textContent = 'Enviando...';
+    try {
+      const data = await apiGestorJson(`/comandas/${encodeURIComponent(id)}/reimprimir`, { method: 'POST', body: '{}' });
+      mostrarToast(`2ª via #${data?.job?.pedido_id || ped} enviada para a MP-100S`);
+      await carregarComandasApp(false);
+    } catch (err) {
+      mostrarToast(`Erro ao reimprimir: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origTxt;
+    }
+  }
+
+  async function carregarDadosGestor(notificar = false) {
+    try {
+      const overview = await apiGestorJson('/overview');
+      aplicarOverviewNaTela(overview);
+      await Promise.all([carregarRupturasApp(), carregarComandasApp(false)]);
+      if (notificar) mostrarToast('Dados atualizados com sucesso');
+    } catch (err) {
+      if (notificar) mostrarToast(`Falha ao atualizar: ${err.message}`);
+    }
+  }
+
+  async function toggleRoboReal() {
+    const sw = document.getElementById('switchRobo');
+    const querAtivo = Boolean(sw?.checked);
+    if (sw) sw.disabled = true;
+    try {
+      const res = await apiGestorJson('/bot/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ pausado: !querAtivo }),
+      });
+      roboAtivo = Boolean(res.ativo);
+      if (sw) sw.checked = roboAtivo;
+      mostrarToast(roboAtivo ? 'Robô WhatsApp ativado' : 'Robô WhatsApp pausado');
+      const ov = await apiGestorJson('/overview');
+      aplicarOverviewNaTela(ov);
+    } catch (err) {
+      if (sw) sw.checked = !querAtivo;
+      mostrarToast(`Erro ao alternar robô: ${err.message}`);
+    } finally {
+      if (sw) sw.disabled = false;
+    }
+  }
+
+  async function imprimirFechamentoApp() {
+    const btn = document.getElementById('btnFechamentoApp');
+    if (btn) { btn.disabled = true; btn.textContent = 'Gerando...'; }
+    try {
+      await apiGestorJson('/fechamento', {
+        method: 'POST',
+        body: JSON.stringify({ enfileirarFita: true, enviarWhatsapp: false }),
+      });
+      mostrarToast('Fita de fechamento enviada para a impressora');
+      await carregarComandasApp(false);
+    } catch (err) {
+      mostrarToast(`Erro no fechamento: ${err.message}`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Imprimir fechamento'; }
+    }
+  }
+
+  async function pararCampanhaApp() {
+    const btn = document.getElementById('btnPararCampanha');
+    if (btn) btn.disabled = true;
+    try {
+      await apiGestorJson('/campanha/parar', { method: 'POST', body: '{}' });
+      mostrarToast('Disparo pausado e cancelado');
+      const ov = await apiGestorJson('/overview');
+      aplicarOverviewNaTela(ov);
+    } catch (err) {
+      mostrarToast(`Erro ao parar disparo: ${err.message}`);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function baixarContatosVcf(dias = 0) {
+    const url = dias > 0 ? `/api/gestor/contatos/export.vcf?dias=${dias}` : '/api/gestor/contatos/export.vcf';
+    window.location.href = url;
+    mostrarToast(dias > 0 ? `Baixando contatos dos últimos ${dias} dias` : 'Baixando base completa (.vcf)');
+  }
+
+  async function carregarTemplatesCampanhaApp() {
+    if (Object.keys(templatesCampanhaMap).length > 0) return;
+    try {
+      const data = await apiGestorJson('/campanha/templates');
+      for (const t of data.templates || []) {
+        if (t?.id) templatesCampanhaMap[t.id] = t;
+      }
+    } catch (_) {}
+  }
+
+  function inserirTagNomeDisparo() {
+    const ta = document.getElementById('disparoTexto');
+    if (!ta) return;
+    const pos = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+    ta.value = ta.value.slice(0, pos) + '{nome}' + ta.value.slice(pos);
+    ta.focus();
+  }
+
+  function aplicarTemplateDisparo(id) {
+    const tpl = templatesCampanhaMap[id];
+    const ta = document.getElementById('disparoTexto');
+    const sel = document.getElementById('disparoCoorte');
+    const tit = document.getElementById('disparoTitulo');
+    if (tpl && ta) {
+      ta.value = tpl.templateSpintax || '';
+      if (sel && tpl.tipoCoorte) sel.value = tpl.tipoCoorte;
+      if (tit && tpl.titulo) tit.value = tpl.titulo;
+      mostrarToast(`Modelo "${tpl.titulo}" aplicado`);
+    }
+  }
+
+  function comprimirImagemCanvas(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Falha ao ler imagem'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Arquivo de imagem inválido'));
+        img.onload = () => {
+          const maxW = 1080;
+          const scale = img.width > maxW ? (maxW / img.width) : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function adicionarFotosEncarte(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const vagas = Math.max(0, 15 - encarteImagensBase64.length);
+    if (vagas === 0) {
+      mostrarToast('Limite de 15 fotos atingido');
+      return;
+    }
+    for (const f of files.slice(0, vagas)) {
+      try {
+        const b64 = await comprimirImagemCanvas(f);
+        encarteImagensBase64.push(b64);
+      } catch (_) {}
+    }
+    const input = document.getElementById('encarteFiles');
+    if (input) input.value = '';
+    renderThumbsEncarte();
+  }
+
+  function moverFotoEncarte(idx, delta) {
+    const alvo = idx + delta;
+    if (alvo < 0 || alvo >= encarteImagensBase64.length) return;
+    const tmp = encarteImagensBase64[idx];
+    encarteImagensBase64[idx] = encarteImagensBase64[alvo];
+    encarteImagensBase64[alvo] = tmp;
+    renderThumbsEncarte();
+  }
+
+  function removerFotoEncarte(idx) {
+    encarteImagensBase64.splice(idx, 1);
+    renderThumbsEncarte();
+  }
+
+  function renderThumbsEncarte() {
+    const cnt = document.getElementById('encarteFotosCount');
+    const grid = document.getElementById('encarteThumbsGrid');
+    if (cnt) cnt.textContent = `${encarteImagensBase64.length} / 15 fotos`;
+    if (!grid) return;
+    if (!encarteImagensBase64.length) {
+      grid.style.display = 'none';
+      grid.innerHTML = '';
+      return;
+    }
+    grid.style.display = 'flex';
+    grid.innerHTML = encarteImagensBase64.map((src, i) => `
+      <div class="thumb-item">
+        <img src="${src}" alt="Página ${i + 1}" />
+        <div class="thumb-actions">
+          <button type="button" class="thumb-btn" onclick="moverFotoEncarte(${i}, -1)" title="Mover para esquerda">&larr;</button>
+          <button type="button" class="thumb-btn" onclick="removerFotoEncarte(${i})" title="Remover">&times;</button>
+          <button type="button" class="thumb-btn" onclick="moverFotoEncarte(${i}, 1)" title="Mover para direita">&rarr;</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function testarCampanhaApp() {
+    const btn = document.getElementById('btnTestarDisparo');
+    const texto = (document.getElementById('disparoTexto')?.value || '').trim();
+    const destinoTeste = (document.getElementById('disparoTelTeste')?.value || '').trim();
+    const tipoCoorte = document.getElementById('disparoCoorte')?.value || 'TESTE_GESTOR';
+    if (!texto && encarteImagensBase64.length === 0) {
+      mostrarToast('Digite a mensagem ou selecione ao menos 1 foto');
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
+    try {
+      await apiGestorJson('/campanha/testar', {
+        method: 'POST',
+        body: JSON.stringify({ texto, imagensBase64: encarteImagensBase64, destinoTeste, tipoCoorte }),
+      });
+      mostrarToast(`Prévia enviada para ${destinoTeste || 'WhatsApp de teste'}`);
+    } catch (err) {
+      mostrarToast(`Erro no teste: ${err.message}`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Testar no Zap'; }
+    }
+  }
+
+  async function programarCampanhaApp() {
+    const btn = document.getElementById('btnProgramarDisparo');
+    const titulo = (document.getElementById('disparoTitulo')?.value || '').trim();
+    const texto = (document.getElementById('disparoTexto')?.value || '').trim();
+    const tipoCoorte = document.getElementById('disparoCoorte')?.value || 'OFERTA_RELAMPAGO_CHEFE';
+    const publicarStatus = Boolean(document.getElementById('disparoStatus24h')?.checked);
+    if (!texto && encarteImagensBase64.length === 0) {
+      mostrarToast('Digite a mensagem ou selecione ao menos 1 foto');
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = 'Agendando...'; }
+    try {
+      const res = await apiGestorJson('/campanha/programar', {
+        method: 'POST',
+        body: JSON.stringify({
+          titulo,
+          texto,
+          tipoCoorte,
+          imagensBase64: encarteImagensBase64,
+          publicarStatus,
+        }),
+      });
+      encarteImagensBase64 = [];
+      fecharModais();
+      mostrarToast(`Programado: ${res.proximaJanelaLabel || 'janela anti-ban'}`);
+      await carregarDadosGestor(false);
+    } catch (err) {
+      mostrarToast(`Erro ao programar: ${err.message}`);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Programar Anti-Ban'; }
+    }
+  }
 
   function simularOCR(nome, valor, tipo, setor, banco) {
     fecharModais();
@@ -1116,15 +1791,6 @@
       saidasData.unshift({ id: Date.now(), banco, data: 'Hoje', nome, doc: 'NF-e lida por IA', valor, desc: 'Capturado via câmera IA', setor, nota: true, pago: false, status: 'trabalho' });
       atualizarKPIs(); renderSaidas(); mudarView('notas');
     }
-  }
-
-  function executarComandoWpp(cmd) { mostrarToast(`Comando ${cmd} enviado para o WhatsApp da loja`); }
-
-  function toggleRobo() {
-    roboAtivo = !roboAtivo;
-    document.getElementById('roboStatusTitle').textContent = roboAtivo ? 'Saudação automática ativa' : 'Saudação automática pausada';
-    document.getElementById('btnToggleRobo').textContent = roboAtivo ? 'Pausar' : 'Ativar';
-    mostrarToast(roboAtivo ? 'Comando #ativar enviado ao robô' : 'Comando #pausar enviado ao robô');
   }
 
   function carregarCortePreset() {
@@ -1200,6 +1866,14 @@
   renderPix();
   renderSaidas();
   calcQuebra();
+  carregarDadosGestor(false);
+  setInterval(() => {
+    const zapAtiva = document.getElementById('view-zap')?.classList.contains('active');
+    const temModalAberto = Boolean(document.querySelector('.modal-backdrop.open'));
+    if (zapAtiva && !temModalAberto) {
+      carregarDadosGestor(false);
+    }
+  }, 25000);
 </script>
 </body>
 </html>
