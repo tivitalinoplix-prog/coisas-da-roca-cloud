@@ -341,6 +341,33 @@ async function limparPreviaResumoPendente(chave) {
   await removerChaveJson(`resumo_pendente:${chave}`, 'resumo_pendente');
 }
 
+async function salvarUltimoPedidoImpressoCliente(chavesOuUnica, dadosPedido, ttlSeg = 1800) {
+  if (!dadosPedido || typeof dadosPedido !== 'object') return false;
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  if (!ids.length) return false;
+  const ttl = Math.max(60, Number(ttlSeg) || 1800);
+  for (const id of ids) {
+    await salvarJsonComTtl(`ultimo_pedido_impresso:${id}`, dadosPedido, ttl, 'ultimo_pedido_impresso');
+  }
+  return true;
+}
+
+async function obterUltimoPedidoImpressoCliente(chavesOuUnica) {
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  for (const id of ids) {
+    const salvo = await obterJsonComTtl(`ultimo_pedido_impresso:${id}`, 'ultimo_pedido_impresso');
+    if (salvo && typeof salvo === 'object') return salvo;
+  }
+  return null;
+}
+
+async function limparUltimoPedidoImpressoCliente(chavesOuUnica) {
+  const ids = expandirChavesGreeting(chavesOuUnica);
+  for (const id of ids) {
+    await removerChaveJson(`ultimo_pedido_impresso:${id}`, 'ultimo_pedido_impresso');
+  }
+}
+
 async function marcarPedidoImpressoNaSessao(chavesOuUnica, pedidoId = '', timestamp = Date.now()) {
   const lista = Array.from(
     new Set((Array.isArray(chavesOuUnica) ? chavesOuUnica : [chavesOuUnica]).filter(Boolean).map((c) => String(c).trim()))
@@ -1213,6 +1240,9 @@ module.exports = {
   salvarPreviaResumoPendente,
   obterPreviaResumoPendente,
   limparPreviaResumoPendente,
+  salvarUltimoPedidoImpressoCliente,
+  obterUltimoPedidoImpressoCliente,
+  limparUltimoPedidoImpressoCliente,
   marcarPedidoImpressoNaSessao,
   salvarEnderecoCliente,
   obterEnderecoCliente,

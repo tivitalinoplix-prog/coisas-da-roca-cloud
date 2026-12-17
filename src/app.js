@@ -9,8 +9,11 @@ const {
   processarMensagemReceptiva,
   extrairListaComprasClienteVision,
   extrairPedidoEstruturadoEscutadora,
+  aplicarCorrecaoPedidoEscutadora,
   formatarResumoPedidoWhatsApp,
   isConfirmacaoNaturalCliente,
+  resolverAtalhoEmojiComando,
+  decidirAcaoFigurinhaConfirmacao,
   validarEnderecoEntrega,
 } = require('./services/atendimentoReceptivoService');
 const redisService = require('./services/redisService');
@@ -1149,6 +1152,146 @@ function isGatilhoNaturalPuroSemItens(texto = '') {
   return semGatilho.length === 0;
 }
 
+async function obterPreviaResumoPendenteUnificada(chaveAlvo, sessionKey = '') {
+  if (typeof redisService.obterPreviaResumoPendente !== 'function') return null;
+  let previa = await redisService.obterPreviaResumoPendente(chaveAlvo).catch(() => null);
+  if (!previa && sessionKey && sessionKey !== chaveAlvo) {
+    previa = await redisService.obterPreviaResumoPendente(sessionKey).catch(() => null);
+  }
+  return previa || null;
+}
+
+async function executarComandoCorrigir(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal) {
+  const instrucao = String(texto || '').replace(/^#corrigir\s*/i, '').trim();
+  const sessao = await redisService.obterSessao(chaveCanonica).catch(() => null);
+  const nomeBase = sessao?.clienteNome || normalizado?.pushName || 'Cliente Balcao';
+  const chavesContato = [chaveCanonica, telefoneReal, normalizado?.sessionKey].filter(Boolean);
+
+  if (!instrucao) {
+    await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '✏️');
+    if (normalizado?.isChatPropriaLoja || isTelefoneAutorizadoFallback(telefoneReal || chaveCanonica)) {
+      await enviarERegistrarBot(
+        chaveCanonica,
+        destinoEnvio,
+        '✏️ *Como corrigir rápido:* digite *✏️* seguido da alteração.\nEx.: _✏️ tira o coxão mole_ | _✏️ pagamento pix_ | _✏️ endereço Rua X, 40_'
+      );
+    }
+    return true;
+  }
+
+  const previa = await obterPreviaResumoPendenteUnificada(chaveCanonica, normalizado?.sessionKey);
+  if (previa && Array.isArray(previa.itens) && previa.itens.length > 0) {
+    const corrigido = await aplicarCorrecaoPedidoEscutadora(previa, instrucao);
+    if (!corrigido.itens || corrigido.itens.length === 0) {
+      if (typeof redisService.limparPreviaResumoPendente === 'function') {
+        await redisService.limparPreviaResumoPendente(chaveCanonica);
+        if (normalizado?.sessionKey && normalizado.sessionKey !== chaveCanonica) {
+          await redisService.limparPreviaResumoPendente(normalizado.sessionKey);
+        }
+      }
+      await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❌');
+      await enviarERegistrarBot(chaveCanonica, destinoEnvio, '❌ *Todos os itens foram removidos do resumo.*');
+      return true;
+    }
+
+    const previaAtualizada = {
+      ...previa,
+      ...corrigido,
+      criadoEm: Date.now(),
+      editadoPorJussara: true,
+    };
+    if (typeof redisService.salvarPreviaResumoPendente === 'function') {
+      await redisService.salvarPreviaResumoPendente(chaveCanonica, previaAtualizada);
+    }
+    const msgResumo = formatarResumoPedidoWhatsApp(previaAtualizada);
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, msgResumo);
+    await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '✏️');
+    return true;
+  }
+
+  const ultimoImpresso = typeof redisService.obterUltimoPedidoImpressoCliente === 'function'
+    ? await redisService.obterUltimoPedidoImpressoCliente(chavesContato).catch(() => null)
+    : null;
+
+  if (ultimoImpresso && Array.isArray(ultimoImpresso.itens) && ultimoImpresso.itens.length > 0) {
+    const corrigido = await aplicarCorrecaoPedidoEscutadora(ultimoImpresso, instrucao);
+    if (!corrigido.itens || corrigido.itens.length === 0) {
+      return executarComandoCancelar('#cancelar', destinoEnvio, normalizado, chaveCanonica, telefoneReal);
+    }
+
+    await executarImpressaoEscutadora({
+      chaveAlvo: chaveCanonica,
+      telAlvo: telefoneReal || chaveCanonica,
+      destinoEnvio,
+      normalizado,
+      prefixoPedidoId: 'BAL',
+      pedidoExtraidoPronto: {
+        ...corrigido,
+        clienteNome: corrigido.clienteNome || ultimoImpresso.clienteNome || nomeBase,
+        editadoPorJussara: true,
+      },
+      correcaoDePedidoId: ultimoImpresso.pedidoId,
+    });
+
+    const msgCorrigida = formatarResumoPedidoWhatsApp(corrigido, {
+      impressoDireto: true,
+      codigoExibicao: `${ultimoImpresso.pedidoId} CORRIGIDO`,
+    });
+    await enviarERegistrarBot(chaveCanonica, destinoEnvio, msgCorrigida);
+    await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '✏️');
+    return true;
+  }
+
+  await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❓');
+  return true;
+}
+
+async function executarComandoCancelar(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal) {
+  const chavesContato = [chaveCanonica, telefoneReal, normalizado?.sessionKey].filter(Boolean);
+
+  if (typeof redisService.limparPreviaResumoPendente === 'function') {
+    await redisService.limparPreviaResumoPendente(chaveCanonica).catch(() => {});
+    if (normalizado?.sessionKey && normalizado.sessionKey !== chaveCanonica) {
+      await redisService.limparPreviaResumoPendente(normalizado.sessionKey).catch(() => {});
+    }
+  }
+
+  const ultimoImpresso = typeof redisService.obterUltimoPedidoImpressoCliente === 'function'
+    ? await redisService.obterUltimoPedidoImpressoCliente(chavesContato).catch(() => null)
+    : null;
+
+  if (ultimoImpresso?.pedidoId) {
+    if (supabaseService && typeof supabaseService.cancelarPedidoPorCodigo === 'function') {
+      await supabaseService.cancelarPedidoPorCodigo({
+        codigoPedido: ultimoImpresso.pedidoId,
+        clienteTelefone: telefoneReal || chaveCanonica,
+      }).catch(() => {});
+    }
+    if (impressaoTermicaService && typeof impressaoTermicaService.enfileirarCancelamentoPedido === 'function') {
+      await impressaoTermicaService.enfileirarCancelamentoPedido({
+        pedidoId: ultimoImpresso.pedidoId,
+        clienteNome: ultimoImpresso.clienteNome || normalizado?.pushName || 'Cliente Balcao',
+        clienteTelefone: ultimoImpresso.clienteTelefone || telefoneReal || chaveCanonica,
+      }).catch((e) => console.error('[app] Erro ao enfileirar cancelamento:', e.message));
+    }
+    if (typeof redisService.limparUltimoPedidoImpressoCliente === 'function') {
+      await redisService.limparUltimoPedidoImpressoCliente(chavesContato).catch(() => {});
+    }
+    await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❌');
+    if (normalizado?.isChatPropriaLoja) {
+      await enviarERegistrarBot(
+        chaveCanonica,
+        destinoEnvio,
+        `❌ *Pedido #${ultimoImpresso.pedidoId} cancelado e aviso enviado para a impressora.*`
+      );
+    }
+    return true;
+  }
+
+  await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❌');
+  return true;
+}
+
 /**
  * Opção C (`#etiqueta [texto]` / `#imprimir [texto]`) ou Disparo Direto (`Pedido confirmado!` / `#imprimir` sem texto).
  */
@@ -1160,6 +1303,7 @@ async function executarImpressaoEscutadora({
   payloadExplicito = '',
   prefixoPedidoId = 'BAL',
   pedidoExtraidoPronto = null,
+  correcaoDePedidoId = null,
 }) {
   if (!impressaoTermicaService || typeof impressaoTermicaService.enfileirarImpressaoPedido !== 'function') {
     return false;
@@ -1277,6 +1421,7 @@ async function executarImpressaoEscutadora({
 
   const pedidoParaImpressao = {
     pedidoId,
+    correcaoDePedidoId: correcaoDePedidoId || undefined,
     clienteNome: pedidoExtraido?.clienteNome || nomeBase,
     clienteTelefone: telefoneContatoResolvido || telAlvo,
     enderecoEntrega: enderecoEtiqueta,
@@ -1298,23 +1443,43 @@ async function executarImpressaoEscutadora({
   if (typeof redisService.marcarPedidoImpressoNaSessao === 'function') {
     await redisService.marcarPedidoImpressoNaSessao(chavesContato, pedidoId, Date.now()).catch(() => {});
   }
+  if (!/^TESTE-/i.test(pedidoId) && typeof redisService.salvarUltimoPedidoImpressoCliente === 'function') {
+    await redisService.salvarUltimoPedidoImpressoCliente(chavesContato, {
+      ...pedidoParaImpressao,
+      enderecoEntrega: enderecoExtraido && enderecoExtraido !== 'A confirmar' ? enderecoExtraido : pedidoParaImpressao.enderecoEntrega,
+      enderecoPendenteConfirmacao,
+      impressoEm: Date.now(),
+    }, 1800).catch(() => {});
+  }
 
   // Persiste o pedido real na tabela `pedidos` para o fechamento das 19h30 e histórico gerencial
-  if (!/^TESTE-/i.test(pedidoId) && supabaseService && typeof supabaseService.registrarPedido === 'function') {
+  if (!/^TESTE-/i.test(pedidoId) && supabaseService) {
     const isPesavel = typeof impressaoTermicaService.isItemPesavelKg === 'function'
       ? (it) => impressaoTermicaService.isItemPesavelKg(it)
       : () => true;
     const itensAcougue = itensFinais.filter((it) => isPesavel(it));
     const itensMercearia = itensFinais.filter((it) => !isPesavel(it));
     const valorInformado = itensFinais.reduce((acc, it) => acc + (Number(it.precoInformado) || 0), 0);
-    supabaseService.registrarPedido({
-      clienteTelefone: telefoneContatoResolvido || telAlvo,
-      itensAcougue,
-      itensMercearia,
-      formaPagamento: pedidoParaImpressao.formaPagamento,
-      valorEstimado: valorInformado > 0 ? valorInformado : null,
-      respostaIA: `[COMANDA #${pedidoId}] ${enderecoEtiqueta}`,
-    }).catch(() => {});
+    if (correcaoDePedidoId && typeof supabaseService.atualizarPedidoPorCodigo === 'function') {
+      supabaseService.atualizarPedidoPorCodigo({
+        codigoPedido: correcaoDePedidoId,
+        clienteTelefone: telefoneContatoResolvido || telAlvo,
+        itensAcougue,
+        itensMercearia,
+        formaPagamento: pedidoParaImpressao.formaPagamento,
+        valorEstimado: valorInformado > 0 ? valorInformado : null,
+        respostaIA: `[COMANDA #${pedidoId}] (CORRECAO #${correcaoDePedidoId}) ${enderecoEtiqueta}`,
+      }).catch(() => {});
+    } else if (typeof supabaseService.registrarPedido === 'function') {
+      supabaseService.registrarPedido({
+        clienteTelefone: telefoneContatoResolvido || telAlvo,
+        itensAcougue,
+        itensMercearia,
+        formaPagamento: pedidoParaImpressao.formaPagamento,
+        valorEstimado: valorInformado > 0 ? valorInformado : null,
+        respostaIA: `[COMANDA #${pedidoId}] ${enderecoEtiqueta}`,
+      }).catch(() => {});
+    }
   }
 
   if (typeof redisService.salvarPedidoAguardandoPesagem === 'function') {
@@ -1581,6 +1746,16 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
     return executarComandoResumo(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal);
   }
 
+  // Correção rápida de resumo/comanda (#corrigir [ajuste] ou ✏️ [ajuste])
+  if (lower === '#corrigir' || lower.startsWith('#corrigir ')) {
+    return executarComandoCorrigir(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal);
+  }
+
+  // Cancelamento rápido de prévia ou comanda impressa (#cancelar ou ❌)
+  if (lower === '#cancelar' || lower.startsWith('#cancelar ')) {
+    return executarComandoCancelar(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal);
+  }
+
   // Opção C / Impressão direta: #etiqueta [texto] | #imprimir [texto] | #comanda [texto]
   if (
     lower === '#etiqueta' || lower.startsWith('#etiqueta ') ||
@@ -1653,13 +1828,6 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
   }
 
   return false;
-}
-
-function resolverAtalhoEmojiComando(texto = '') {
-  const limpo = String(texto || '').replace(/\uFE0F/g, '').trim();
-  if (limpo === '📋') return '#resumo';
-  if (limpo === '🖨') return '#imprimir';
-  return null;
 }
 
 app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => {
@@ -1782,13 +1950,27 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       // Quando pausado globalmente, permite apenas escuta/edição/gatilho de teste fromMe em chat do testador
       if (normalizado.fromMe && isTestador && !normalizado.isChatPropriaLoja) {
         if (normalizado.isSticker && await ehFigurinhaPedidoConfirmadoWebhook(normalizado)) {
-          await executarImpressaoEscutadora({
-            chaveAlvo: chaveCanonica,
-            telAlvo: telefoneReal || chaveCanonica,
-            destinoEnvio,
-            normalizado,
-            prefixoPedidoId: 'BAL',
-          }).catch((e) => console.error('[app] Erro no gatilho figurinha (teste):', e.message));
+          const previaTeste = await obterPreviaResumoPendenteUnificada(chaveCanonica, normalizado?.sessionKey);
+          const acaoTeste = decidirAcaoFigurinhaConfirmacao({
+            temPreviaPendente: Boolean(previaTeste && Array.isArray(previaTeste.itens) && previaTeste.itens.length > 0),
+          });
+          const chaveStkTeste = `sticker_${acaoTeste}:${chaveCanonica}`;
+          const ultStkTeste = cacheImpressoesHumanas.get(chaveStkTeste) || 0;
+          if (Date.now() - ultStkTeste > 4000) {
+            cacheImpressoesHumanas.set(chaveStkTeste, Date.now());
+            if (acaoTeste === 'RESUMO') {
+              await executarComandoResumo('#resumo', destinoEnvio, normalizado, chaveCanonica, telefoneReal)
+                .catch((e) => console.error('[app] Erro resumo via figurinha (teste):', e.message));
+            } else {
+              await executarImpressaoEscutadora({
+                chaveAlvo: chaveCanonica,
+                telAlvo: telefoneReal || chaveCanonica,
+                destinoEnvio,
+                normalizado,
+                prefixoPedidoId: 'BAL',
+              }).catch((e) => console.error('[app] Erro no gatilho figurinha (teste):', e.message));
+            }
+          }
           return;
         }
         const textoFromMe = await extrairTextoMidiaInbound(normalizado, chaveCanonica, telefoneReal);
@@ -1880,18 +2062,28 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       }
 
       if (normalizado.isSticker && await ehFigurinhaPedidoConfirmadoWebhook(normalizado)) {
-        const chaveSticker = `sticker:${chaveCanonica}`;
+        const previaAtual = await obterPreviaResumoPendenteUnificada(chaveCanonica, normalizado?.sessionKey);
+        const acaoStk = decidirAcaoFigurinhaConfirmacao({
+          temPreviaPendente: Boolean(previaAtual && Array.isArray(previaAtual.itens) && previaAtual.itens.length > 0),
+        });
+        const chaveSticker = `sticker_${acaoStk}:${chaveCanonica}`;
         const ultimoStk = cacheImpressoesHumanas.get(chaveSticker) || 0;
-        if (Date.now() - ultimoStk > 15 * 1000) {
+        if (Date.now() - ultimoStk > 4000) {
           cacheImpressoesHumanas.set(chaveSticker, Date.now());
-          console.log(`[app] 🏷️ Figurinha "Pedido Confirmado" detectada (fromMe) para ${chaveCanonica}. Imprimindo comanda...`);
-          await executarImpressaoEscutadora({
-            chaveAlvo: chaveCanonica,
-            telAlvo: telefoneReal || chaveCanonica,
-            destinoEnvio,
-            normalizado,
-            prefixoPedidoId: 'BAL',
-          }).catch((eImp) => console.error('[app] Erro ao enfileirar via figurinha:', eImp.message));
+          if (acaoStk === 'RESUMO') {
+            console.log(`[app] 📋 1a figurinha "Pedido Confirmado" (fromMe) para ${chaveCanonica}: gerando resumo obrigatorio para conferencia...`);
+            await executarComandoResumo('#resumo', destinoEnvio, normalizado, chaveCanonica, telefoneReal)
+              .catch((eRes) => console.error('[app] Erro ao gerar resumo via figurinha:', eRes.message));
+          } else {
+            console.log(`[app] 🖨️ 2a figurinha "Pedido Confirmado" (fromMe) apos resumo para ${chaveCanonica}. Imprimindo comanda...`);
+            await executarImpressaoEscutadora({
+              chaveAlvo: chaveCanonica,
+              telAlvo: telefoneReal || chaveCanonica,
+              destinoEnvio,
+              normalizado,
+              prefixoPedidoId: 'BAL',
+            }).catch((eImp) => console.error('[app] Erro ao enfileirar via figurinha:', eImp.message));
+          }
         }
         return;
       }
@@ -2569,5 +2761,8 @@ if (require.main === module) {
     }, 15000).unref();
   });
 }
+
+app.resolverAtalhoEmojiComando = resolverAtalhoEmojiComando;
+app.decidirAcaoFigurinhaConfirmacao = decidirAcaoFigurinhaConfirmacao;
 
 module.exports = app;

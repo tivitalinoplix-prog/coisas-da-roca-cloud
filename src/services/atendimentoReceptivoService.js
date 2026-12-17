@@ -1237,6 +1237,147 @@ Responda APENAS com JSON válido (sem markdown):
   return deterministico;
 }
 
+function normalizarTextoSimples(str = '') {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function aplicarCorrecaoDeterministica(pedidoBase = {}, instrucao = '') {
+  const atual = sanitizarPedidoExtraido(pedidoBase || {}, pedidoBase || {});
+  const inst = String(instrucao || '').trim();
+  if (!inst) return atual;
+
+  const itens = Array.isArray(atual.itens) ? atual.itens.map((it) => ({ ...it })) : [];
+
+  const mPgto = inst.match(/^(?:pagamento|pgto|forma(?:\s+de)?\s+pagamento|muda(?:r)?\s+(?:o\s+)?(?:pagamento|pgto)\s+(?:para|pra)?|paga(?:r)?\s+(?:no|na|com|em)|vai\s+ser\s+(?:no|na))\s*[:\-]?\s*(.+)$/i);
+  if (mPgto) {
+    const val = mPgto[1].trim();
+    if (/pix/i.test(val)) atual.formaPagamento = 'Pix';
+    else if (/cart[aã]o|cr[eé]dito|d[eé]bito|maquininha/i.test(val)) atual.formaPagamento = 'Cartão';
+    else if (/dinheiro|esp[eé]cie/i.test(val)) atual.formaPagamento = val.replace(/^dinheiro$/i, 'Dinheiro');
+    else atual.formaPagamento = val;
+    return atual;
+  }
+
+  const mEnd = inst.match(/^(?:endere[çc]o|entrega|muda(?:r)?\s+(?:o\s+)?endere[çc]o\s+(?:para|pra)?|entregar\s+(?:na|no|em))\s*[:\-]?\s*(.+)$/i);
+  if (mEnd) {
+    atual.enderecoEntrega = limparEnderecoComanda(mEnd[1].trim()) || atual.enderecoEntrega;
+    atual.enderecoPendenteConfirmacao = false;
+    return atual;
+  }
+
+  const mObs = inst.match(/^(?:obs|observa[çc][aã]o|observa[çc][oõ]es)\s*[:\-]?\s*(.+)$/i);
+  if (mObs) {
+    atual.observacoesGerais = mObs[1].trim();
+    return atual;
+  }
+
+  const mRem = inst.match(/^(?:tir[ae]r?|remov[ae]r?|exclu[ia]r?|apag[ae]r?|delet[ae]r?|cancela(?:r)?|sem)\s+(.+)$/i);
+  if (mRem) {
+    const alvoLimpo = normalizarTextoSimples(mRem[1])
+      .replace(/^(?:o|a|os|as|um|uma|uns|umas)\s+/i, '')
+      .replace(/\s+(?:do\s+pedido|por\s+favor|pfv)$/i, '')
+      .trim();
+    if (alvoLimpo) {
+      const tokensAlvo = alvoLimpo.split(/\s+/).filter((w) => w.length >= 3 && !/^(de|da|do|das|dos|em|para|com)$/.test(w));
+      const filtrados = itens.filter((it) => {
+        const descNorm = normalizarTextoSimples(`${it.descricao || ''} ${it.preparo || ''}`);
+        if (descNorm.includes(alvoLimpo)) return false;
+        if (tokensAlvo.length > 0 && tokensAlvo.every((tk) => descNorm.includes(tk))) return false;
+        return true;
+      });
+      atual.itens = filtrados;
+      return atual;
+    }
+  }
+
+  const mTroca = inst.match(/^(?:troc[ae]r?|substitu[ia]r?|muda(?:r)?)\s+(.+?)\s+(?:por|para|pra)\s+(.+)$/i);
+  if (mTroca) {
+    const alvoAntigo = normalizarTextoSimples(mTroca[1]).replace(/^(?:o|a|os|as)\s+/i, '').trim();
+    const novoTexto = mTroca[2].trim();
+    const parsedNovo = parsearTextoEtiquetaDeterministico(novoTexto, {});
+    const restantes = itens.filter((it) => !normalizarTextoSimples(it.descricao).includes(alvoAntigo));
+    if (parsedNovo.itens.length > 0) {
+      atual.itens = [...restantes, ...parsedNovo.itens];
+      return atual;
+    }
+  }
+
+  const mAdd = inst.match(/^(?:adicion[ae]r?|coloc[ae]r?|inclu[ia]r?|acrescent[ae]r?|mais)\s+(.+)$/i);
+  if (mAdd) {
+    const parsedAdd = parsearTextoEtiquetaDeterministico(mAdd[1].trim(), {});
+    if (parsedAdd.itens.length > 0) {
+      atual.itens = [...itens, ...parsedAdd.itens];
+      return atual;
+    }
+  }
+
+  return atual;
+}
+
+async function aplicarCorrecaoPedidoEscutadora(pedidoBase = {}, instrucaoCorrecao = '', opcoes = {}) {
+  const atual = sanitizarPedidoExtraido(pedidoBase || {}, pedidoBase || {});
+  const instrucao = String(instrucaoCorrecao || '').trim();
+  if (!instrucao) return atual;
+
+  const deterministico = aplicarCorrecaoDeterministica(atual, instrucao);
+  const temChavesIA = obterChavesGemini().length > 0 || Boolean(String(process.env.GROQ_API_KEY || '').trim());
+  if (!temChavesIA) {
+    return deterministico;
+  }
+
+  const systemInstruction = `Você é a IA Escutadora do Açougue Coisas da Roça (Macaé/RJ).
+Receberá o JSON de um PEDIDO ATUAL e uma INSTRUÇÃO DE CORREÇÃO da atendente.
+
+REGRAS ESTRITAS:
+1. Aplique SOMENTE a correção pedida (remover item, trocar item, alterar quantidade/corte, acrescentar item, alterar endereço, pagamento ou observação).
+2. Mantenha TODOS os outros itens e campos EXATAMENTE como estão, sem inventar nada e sem alterar preços existentes.
+3. Se a instrução pedir para remover o último item que restava, retorne "itens": [].
+4. Para itens de mercearia (sorvete, água, refrigerante, arroz, leite, etc.), NUNCA use "valorPedidoReais" nem "unidade": "R$".
+
+Responda APENAS com o JSON atualizado válido:
+{
+  "clienteNome": "...",
+  "enderecoEntrega": "...",
+  "formaPagamento": "...",
+  "observacoesGerais": "...",
+  "itens": [ ... ]
+}`;
+
+  const userPrompt = `PEDIDO ATUAL:\n${JSON.stringify({
+    clienteNome: atual.clienteNome,
+    enderecoEntrega: atual.enderecoEntrega,
+    formaPagamento: atual.formaPagamento,
+    observacoesGerais: atual.observacoesGerais,
+    itens: atual.itens,
+  }, null, 2)}\n\nINSTRUÇÃO DE CORREÇÃO:\n${instrucao}`;
+
+  try {
+    const rawJson = await chamarGeminiComResiliencia(
+      systemInstruction,
+      [{ role: 'user', parts: [{ text: userPrompt }] }],
+      ['gemini-3.5-flash-lite', 'gemini-3.5-flash'],
+      { responseMimeType: 'application/json', temperature: 0.0 }
+    );
+    const limpo = String(rawJson).replace(/```json/gi, '').replace(/```/g, '').trim();
+    const parsed = JSON.parse(limpo);
+    const sanitizado = sanitizarPedidoExtraido(parsed, atual);
+    if (Array.isArray(sanitizado.itens)) {
+      if (atual.enderecoPendenteConfirmacao && sanitizado.enderecoEntrega === atual.enderecoEntrega) {
+        sanitizado.enderecoPendenteConfirmacao = true;
+      }
+      return sanitizado;
+    }
+  } catch (err) {
+    console.warn('[IA Escutadora] Fallback determinístico acionado em aplicarCorrecao:', err.message);
+  }
+
+  return deterministico;
+}
+
 const EMOJIS_NUMEROS_RESUMO = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 
 function formatarNumeroItemWhatsApp(indice1Base) {
@@ -1418,6 +1559,26 @@ async function extrairListaComprasClienteVision(base64Image, apiKey = null) {
   return null;
 }
 
+function resolverAtalhoEmojiComando(texto = '') {
+  const limpo = String(texto || '').replace(/\uFE0F/g, '').trim();
+  if (!limpo) return null;
+  if (limpo === '📋') return '#resumo';
+  if (limpo === '🖨') return '#imprimir';
+  if (limpo === '❌' || limpo.startsWith('❌')) {
+    const resto = limpo.replace(/^❌\s*/u, '').trim();
+    return resto ? `#cancelar ${resto}` : '#cancelar';
+  }
+  if (limpo === '✏' || limpo === '📝' || limpo.startsWith('✏') || limpo.startsWith('📝')) {
+    const resto = limpo.replace(/^(?:✏|📝)\s*/u, '').trim();
+    return resto ? `#corrigir ${resto}` : '#corrigir';
+  }
+  return null;
+}
+
+function decidirAcaoFigurinhaConfirmacao({ temPreviaPendente = false } = {}) {
+  return temPreviaPendente ? 'IMPRIMIR' : 'RESUMO';
+}
+
 module.exports = {
   ENDERECO_OFICIAL_LOJA,
   REGRAS_AGUA_FRETE_OFICIAIS,
@@ -1434,9 +1595,12 @@ module.exports = {
   processarMensagemReceptiva,
   parsearTextoEtiquetaDeterministico,
   sanitizarPedidoExtraido,
+  aplicarCorrecaoPedidoEscutadora,
   extrairPedidoEstruturadoEscutadora,
   formatarResumoPedidoWhatsApp,
   isConfirmacaoNaturalCliente,
+  resolverAtalhoEmojiComando,
+  decidirAcaoFigurinhaConfirmacao,
   extrairListaComprasClienteVision,
   carregarProdutosEmFalta,
 };

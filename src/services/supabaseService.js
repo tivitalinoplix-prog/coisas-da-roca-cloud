@@ -78,6 +78,93 @@ async function registrarPedido({ clienteTelefone, itensAcougue, itensMercearia, 
   }
 }
 
+async function localizarPedidoParaAjuste({ codigoPedido, clienteTelefone }) {
+  const cod = String(codigoPedido || '').replace(/^#/, '').trim();
+  if (cod) {
+    const resCod = await pool.query(
+      `SELECT id FROM pedidos
+       WHERE resposta_ia LIKE $1
+       ORDER BY criado_em DESC
+       LIMIT 1;`,
+      [`[COMANDA #${cod}]%`]
+    );
+    if (resCod.rows?.[0]?.id) return resCod.rows[0].id;
+  }
+
+  const dig = String(clienteTelefone || '').replace(/\D/g, '');
+  if (dig) {
+    const cands = [dig, dig.startsWith('55') ? dig.slice(2) : `55${dig}`];
+    const resTel = await pool.query(
+      `SELECT id FROM pedidos
+       WHERE cliente_telefone = ANY($1::text[])
+         AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
+         AND COALESCE(status, '') <> 'CANCELADO'
+       ORDER BY criado_em DESC
+       LIMIT 1;`,
+      [cands]
+    );
+    if (resTel.rows?.[0]?.id) return resTel.rows[0].id;
+  }
+  return null;
+}
+
+async function atualizarPedidoPorCodigo({
+  codigoPedido,
+  clienteTelefone,
+  itensAcougue,
+  itensMercearia,
+  formaPagamento,
+  respostaIA,
+  valorEstimado,
+}) {
+  try {
+    const targetId = await localizarPedidoParaAjuste({ codigoPedido, clienteTelefone });
+    if (!targetId) return null;
+
+    const res = await pool.query(
+      `UPDATE pedidos
+       SET itens_acougue = $1,
+           itens_mercearia = $2,
+           valor_estimado = COALESCE($3, valor_estimado),
+           forma_pagamento = COALESCE(NULLIF($4, ''), forma_pagamento),
+           resposta_ia = COALESCE(NULLIF($5, ''), resposta_ia)
+       WHERE id = $6
+       RETURNING *;`,
+      [
+        JSON.stringify(itensAcougue || []),
+        JSON.stringify(itensMercearia || []),
+        valorEstimado ? Number(valorEstimado) : null,
+        formaPagamento || '',
+        respostaIA || '',
+        targetId,
+      ]
+    );
+    return res.rows[0] || null;
+  } catch (err) {
+    console.error('[Supabase PostgreSQL] Erro em atualizarPedidoPorCodigo:', err.message);
+    return null;
+  }
+}
+
+async function cancelarPedidoPorCodigo({ codigoPedido, clienteTelefone }) {
+  try {
+    const targetId = await localizarPedidoParaAjuste({ codigoPedido, clienteTelefone });
+    if (!targetId) return null;
+
+    const res = await pool.query(
+      `UPDATE pedidos
+       SET status = 'CANCELADO'
+       WHERE id = $1
+       RETURNING *;`,
+      [targetId]
+    );
+    return res.rows[0] || null;
+  } catch (err) {
+    console.error('[Supabase PostgreSQL] Erro em cancelarPedidoPorCodigo:', err.message);
+    return null;
+  }
+}
+
 /**
  * Registra interação de conversa para histórico e auditoria (PostgreSQL direto).
  */
@@ -247,6 +334,8 @@ module.exports = {
   supabaseRequest,
   upsertCliente,
   registrarPedido,
+  atualizarPedidoPorCodigo,
+  cancelarPedidoPorCodigo,
   registrarConversa,
   isClienteOptOut,
   marcarOptOut,

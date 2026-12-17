@@ -88,6 +88,7 @@ async function executarFechamentoExpediente(opcoes = {}) {
       const rPed = await db.pool.query(
         `SELECT * FROM pedidos
          WHERE (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
+           AND COALESCE(status, '') <> 'CANCELADO'
          ORDER BY criado_em ASC;`
       );
       if (Array.isArray(rPed?.rows)) pedidosTabela = rPed.rows;
@@ -99,6 +100,7 @@ async function executarFechamentoExpediente(opcoes = {}) {
          FROM fila_impressao
          WHERE tipo_comanda = 'ACOUGUE'
            AND pedido_id NOT LIKE 'TESTE-%'
+           AND pedido_id NOT LIKE 'CANC-%'
            AND status IN ('IMPRESSO', 'PENDENTE', 'IMPRIMINDO')
            AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = (NOW() AT TIME ZONE 'America/Sao_Paulo')::date
          ORDER BY criado_em ASC;`

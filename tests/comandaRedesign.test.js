@@ -16,11 +16,15 @@ const {
   pagamentoValidoComanda,
   filtrarObservacaoComanda,
   montarComandaEscPos,
+  montarAvisoCancelamentoEscPos,
 } = require('../src/services/impressaoTermicaService');
 
 const {
   parsearTextoEtiquetaDeterministico,
   sanitizarPedidoExtraido,
+  aplicarCorrecaoPedidoEscutadora,
+  resolverAtalhoEmojiComando,
+  decidirAcaoFigurinhaConfirmacao,
   formatarResumoPedidoWhatsApp,
 } = require('../src/services/atendimentoReceptivoService');
 
@@ -304,6 +308,66 @@ test('caso Kamylla (#BAL-6404): sorvete com preco unitario fica 1 UN em MERCEARI
   assert.ok(textoCorrido.includes('1 UN SORVETE NAPOLITANO'));
   assert.ok(textoDecodificado.includes('PRECO: R$ 29,99'));
   assert.ok(!textoDecodificado.includes('(PEDIDO POR VALOR)'));
+});
+
+test('v2.3: atalhos de emoji, trava obrigatoria na figurinha, correcao rapida, tarja de correcao e cancelamento', async () => {
+  assert.equal(resolverAtalhoEmojiComando('📋'), '#resumo');
+  assert.equal(resolverAtalhoEmojiComando('🖨️'), '#imprimir');
+  assert.equal(resolverAtalhoEmojiComando('✏️ tira o coxao mole'), '#corrigir tira o coxao mole');
+  assert.equal(resolverAtalhoEmojiComando('✏'), '#corrigir');
+  assert.equal(resolverAtalhoEmojiComando('❌'), '#cancelar');
+
+  assert.equal(decidirAcaoFigurinhaConfirmacao({ temPreviaPendente: false }), 'RESUMO');
+  assert.equal(decidirAcaoFigurinhaConfirmacao({ temPreviaPendente: true }), 'IMPRIMIR');
+
+  const pedidoKamylla = {
+    clienteNome: 'Kamylla',
+    enderecoEntrega: 'Av Rui Barbosa 264, Ap 504',
+    formaPagamento: 'Confirmado no Balcao',
+    itens: [
+      { descricao: 'Sorvete Napolitano', quantidade: '1', unidade: 'UN', precoInformado: 29.99 },
+      { descricao: 'Coxão Mole', quantidade: '1', unidade: 'KG', preparo: 'em bifes' },
+    ],
+  };
+
+  const semCoxao = await aplicarCorrecaoPedidoEscutadora(pedidoKamylla, 'tira o coxão mole');
+  assert.equal(semCoxao.itens.length, 1);
+  assert.equal(semCoxao.itens[0].descricao, 'Sorvete Napolitano');
+
+  const comPix = await aplicarCorrecaoPedidoEscutadora(semCoxao, 'pagamento pix');
+  assert.equal(comPix.formaPagamento, 'Pix');
+
+  const comEnd = await aplicarCorrecaoPedidoEscutadora(comPix, 'endereço Rua Nova, 50 - Centro');
+  assert.equal(comEnd.enderecoEntrega, 'Rua Nova, 50 - Centro');
+
+  const escposCorr = montarComandaEscPos({
+    pedidoId: 'BAL-7777',
+    correcaoDePedidoId: 'BAL-6404',
+    ...comEnd,
+  });
+  const linhasCorr = decodificarLinhasPorTamanho(escposCorr);
+  const txtCorr = linhasCorr.map((l) => l.line).join('\n');
+  assert.ok(txtCorr.includes('*** CORRECAO DO #BAL-6404 ***'));
+  assert.ok(txtCorr.includes('DESCARTAR VIA ANTERIOR'));
+  for (const { size, line } of linhasCorr) {
+    const limite = size === 'DOUBLE_BOTH' || size === 'DOUBLE_WIDTH' ? 21 : 42;
+    assert.ok(line.length <= limite, `Correcao excedeu ${limite} cols (${size}): "${line}"`);
+  }
+
+  const escposCanc = montarAvisoCancelamentoEscPos({
+    pedidoId: 'BAL-6404',
+    clienteNome: 'Kamylla',
+    clienteTelefone: '5522998743264',
+  });
+  const linhasCanc = decodificarLinhasPorTamanho(escposCanc);
+  const txtCanc = linhasCanc.map((l) => l.line).join('\n');
+  assert.ok(txtCanc.includes('*** CANCELADO ***'));
+  assert.ok(txtCanc.includes('PEDIDO : #BAL-6404'));
+  assert.ok(txtCanc.includes('NAO SEPARAR / DESCARTAR VIA'));
+  for (const { size, line } of linhasCanc) {
+    const limite = size === 'DOUBLE_BOTH' || size === 'DOUBLE_WIDTH' ? 21 : 42;
+    assert.ok(line.length <= limite, `Cancelamento excedeu ${limite} cols (${size}): "${line}"`);
+  }
 });
 
 test('bloqueia links e conversas tecnicas de virarem itens (#BAL-1925)', () => {

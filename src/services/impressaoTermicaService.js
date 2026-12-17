@@ -298,6 +298,12 @@ function montarComandaEscPos(pedido) {
 
   escpos += COMANDOS.INIT;
 
+  if (pedido.correcaoDePedidoId) {
+    appendTexto(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
+    appendQuebrado(`*** CORRECAO DO #${sanitizarParaTermica(pedido.correcaoDePedidoId)} ***`, 'CENTER', true, 'DOUBLE_HEIGHT', '');
+    appendTexto('DESCARTAR VIA ANTERIOR', 'CENTER', true, 'DOUBLE_HEIGHT');
+  }
+
   // =========================================================================
   // VIA UNICA: ACOUGUE / MERCEARIA / BALCAO (42 COLUNAS NATIVAS BEMATECH)
   // =========================================================================
@@ -389,6 +395,46 @@ function montarComandaEscPos(pedido) {
   return escpos;
 }
 
+function montarAvisoCancelamentoEscPos({ pedidoId, clienteNome = 'Cliente Balcao', clienteTelefone = '' } = {}) {
+  let escpos = COMANDOS.INIT;
+  const append = (txt, align = 'LEFT', bold = true, size = 'NORMAL', preserveIndent = false) => {
+    if (align === 'CENTER') escpos += COMANDOS.ALIGN_CENTER;
+    else if (align === 'RIGHT') escpos += COMANDOS.ALIGN_RIGHT;
+    else escpos += COMANDOS.ALIGN_LEFT;
+
+    if (size === 'DOUBLE_HEIGHT') escpos += COMANDOS.DOUBLE_HEIGHT;
+    else if (size === 'DOUBLE_WIDTH') escpos += COMANDOS.DOUBLE_WIDTH;
+    else if (size === 'DOUBLE_BOTH') escpos += COMANDOS.DOUBLE_BOTH;
+    else escpos += COMANDOS.TEXT_NORMAL;
+
+    escpos += bold ? COMANDOS.TEXT_BOLD : COMANDOS.TEXT_NO_BOLD;
+    escpos += `${sanitizarParaTermica(txt, { preserveIndent })}\n`;
+    if (size !== 'NORMAL' || bold) {
+      escpos += COMANDOS.TEXT_NORMAL;
+    }
+  };
+
+  const codLimpo = sanitizarParaTermica(pedidoId || 'BAL-0000').replace(/^#/, '');
+  const foneFmt = clienteTelefone ? formatarTelefoneContato(clienteTelefone) : '';
+  append(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
+  append('*** CANCELADO ***', 'CENTER', true, 'DOUBLE_BOTH');
+  append(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
+  append(`PEDIDO : #${codLimpo}`, 'LEFT', true, 'DOUBLE_HEIGHT');
+  quebrarLinhasTermica(`CLIENTE: ${clienteNome || 'Cliente Balcao'}`, LARGURA_TERMICA, '         ')
+    .forEach((l) => append(l, 'LEFT', true, 'DOUBLE_HEIGHT', true));
+  if (foneFmt) {
+    append(`FONE   : ${foneFmt}`, 'LEFT', true, 'NORMAL');
+  }
+  append(LINHA_SIMPLES_SEP, 'CENTER', true, 'NORMAL');
+  append('NAO SEPARAR / DESCARTAR VIA', 'CENTER', true, 'DOUBLE_HEIGHT');
+  append(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
+
+  escpos += '\n\n\n\n';
+  escpos += COMANDOS.BEEP;
+  escpos += COMANDOS.CUT_FULL;
+  return escpos;
+}
+
 function montarFitaFechamentoEscPos(resumo) {
   let escpos = COMANDOS.INIT;
   const append = (txt, align = 'LEFT', bold = false, size = 'NORMAL') => {
@@ -459,6 +505,28 @@ async function enfileirarFitaFechamento(resumo) {
   return res.rows[0];
 }
 
+async function enfileirarCancelamentoPedido({ pedidoId, clienteNome = 'Cliente Balcao', clienteTelefone = '' } = {}) {
+  const codLimpo = sanitizarParaTermica(pedidoId || 'BAL-0000').replace(/^#/, '');
+  const dadosEscpos = montarAvisoCancelamentoEscPos({ pedidoId: codLimpo, clienteNome, clienteTelefone });
+  const base64Escpos = Buffer.from(dadosEscpos, 'ascii').toString('base64');
+
+  const res = await pool.query(
+    `INSERT INTO fila_impressao (
+      pedido_id, cliente_telefone, cliente_nome, tipo_comanda,
+      dados_formatados_escpos, status, criado_em, atualizado_em
+    ) VALUES ($1, $2, $3, 'CANCELAMENTO', $4, 'PENDENTE', NOW(), NOW())
+    RETURNING id, pedido_id, status;`,
+    [
+      `CANC-${codLimpo}`,
+      String(clienteTelefone || 'LOJA'),
+      sanitizarParaTermica(clienteNome || 'Cliente Balcao'),
+      base64Escpos,
+    ]
+  );
+
+  return res.rows[0];
+}
+
 async function buscarProximoPedidoFila({ incluirTeste48 = true } = {}) {
   await pool
     .query(
@@ -513,8 +581,10 @@ module.exports = {
   filtrarObservacaoComanda,
   sanitizarParaTermica,
   montarComandaEscPos,
+  montarAvisoCancelamentoEscPos,
   montarFitaFechamentoEscPos,
   enfileirarImpressaoPedido,
+  enfileirarCancelamentoPedido,
   enfileirarFitaFechamento,
   buscarProximoPedidoFila,
   confirmarImpressaoJob,
