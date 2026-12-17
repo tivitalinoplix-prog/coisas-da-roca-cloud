@@ -1236,9 +1236,23 @@ async function executarImpressaoEscutadora({
         },
       ];
 
+  const ultimoPedidoId = String(sessao?.ultimoPedidoId || '');
+  const ultimoPedidoEm = Number(sessao?.ultimoPedidoImpressoEm || 0);
+  if (!payloadExplicito && prefixoPedidoId === 'BAL' && ultimoPedidoEm > 0 && (Date.now() - ultimoPedidoEm) < 15 * 60 * 1000 && ultimoPedidoId.startsWith('CLI-')) {
+    const turnosNovosPosImpressao = historico.filter((h) => {
+      const conteudo = String(h?.content || '').trim();
+      if (!conteudo || conteudo.startsWith('#') || isGatilhoNaturalPuroSemItens(conteudo)) return false;
+      return h.role !== 'attendant' && Number(h.timestamp || 0) > ultimoPedidoEm;
+    });
+    if (turnosNovosPosImpressao.length === 0) {
+      console.log(`[Escutadora] Impressao duplicada evitada (#${ultimoPedidoId} recente ja impresso para ${chaveAlvo}).`);
+      return true;
+    }
+  }
+
   const pedidoId = `${prefixoPedidoId}-${Math.floor(1000 + Math.random() * 9000)}`;
   const enderecoEtiqueta = enderecoExtraido && enderecoExtraido !== 'A confirmar'
-    ? (enderecoPendenteConfirmacao ? `[CONFIRMAR END.] ${enderecoExtraido}` : enderecoExtraido)
+    ? enderecoExtraido
     : 'Entrega / Balcao (Verificar conversa)';
 
   const pedidoParaImpressao = {
@@ -2196,6 +2210,7 @@ app.post('/api/impressao/teste', autenticarWorkerInterno, async (req, res) => {
       clienteTelefone: telTeste || '5522998586180',
       enderecoEntrega: body.enderecoEntrega || 'Rua Yolanda Cardoso, 88 - Centro',
       formaPagamento: body.formaPagamento || 'Pix',
+      observacoesGerais: body.observacoesGerais || '',
       itens: Array.isArray(body.itens) && body.itens.length > 0 ? body.itens : [
         { descricao: 'Patinho Bovino', quantidade: '1.5', unidade: 'KG', preparo: 'moido 2x' },
         { descricao: 'Alcatra Bovina', quantidade: '1', unidade: 'KG', preparo: 'em bife fino' },

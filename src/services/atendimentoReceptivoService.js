@@ -3,6 +3,11 @@ const redisService = require('./redisService');
 const {
   carregarProdutosEmFalta,
 } = require('./produtosService');
+const {
+  classificarSetorItem,
+  limparNomeItemTermica,
+  limparEnderecoComanda,
+} = require('./impressaoTermicaService');
 
 const NOME_LOJA = process.env.NOME_LOJA || 'Açougue e Mercearia Coisas da Roça';
 const ENDERECO_OFICIAL_LOJA = 'Rua Ferreira Viana, 136 - Centro, Macaé/RJ';
@@ -640,7 +645,7 @@ async function processarMensagemReceptiva(mensagemCliente, sessaoOuHistorico = {
 
 function normalizarUnidadeEtiqueta(rawUn = '', descricao = '') {
   const u = String(rawUn || '').trim().toUpperCase();
-  if (/^(KG|KILO|KILOS|QUILO|QUILOS)$/.test(u)) return 'KG';
+  if (/^(KG|K|KL|KILO|KILOS|QUILO|QUILOS)$/.test(u)) return 'KG';
   if (/^(G|GR|GRAMA|GRAMAS)$/.test(u)) return 'G';
   if (/^(UN|UND|UNID|UNIDADE|UNIDADES|GALAO|GALÃO|GALOES|GALÕES|GARRAFAO|GARRAFÃO|PECA|PEÇA|PECAS|PEÇAS|X)$/.test(u)) return 'UN';
   if (/^(PCT|PACOTE|PACOTES|SAQUINHO|SAQUINHOS)$/.test(u)) return 'PCT';
@@ -648,12 +653,13 @@ function normalizarUnidadeEtiqueta(rawUn = '', descricao = '') {
   if (/^(CX|CAIXA|CAIXAS)$/.test(u)) return 'CX';
   if (/^(L|LT|LITRO|LITROS)$/.test(u)) return 'LT';
   if (/^(BD|BANDEJA|BANDEJAS)$/.test(u)) return 'BD';
+  if (/^(R\$|REAIS|\$)$/.test(u)) return 'R$';
 
   const d = String(descricao || '').toLowerCase();
-  if (/\b(agua|água|galao|galão|20l|refrigerante|coca|guarana|guaraná|cerveja|heineken|carvao|carvão|queijo|doce|oleo|óleo|azeite|arroz|feijao|feijão|farinha)\b/i.test(d)) {
+  if (/\b(agua|água|galao|galão|20l|refrigerante|coca|guarana|guaraná|cerveja|heineken|carvao|carvão|queijo|doce|oleo|óleo|azeite|arroz|feijao|feijão|farinha|leite|batata|tomate|macarrao|macarrão|sal)\b/i.test(d)) {
     return 'UN';
   }
-  if (/\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|maminha|file|filé|bife|carne|frango|coxa|sobrecoxa|linguica|linguiça|pernil|lombo|bacon|coracao|coração|lagarto|musculo|músculo|bovino|suino|suíno)\b/i.test(d)) {
+  if (/\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|paleta|fraldinha|costela|maminha|file|filé|bife|carne|frango|coxa|sobrecoxa|coxinha|asa|peito|tulipa|linguica|linguiça|pernil|lombo|bacon|coracao|coração|lagarto|musculo|músculo|bovino|suino|suíno)\b/i.test(d)) {
     return 'KG';
   }
   return 'UN';
@@ -711,19 +717,64 @@ function limparLinhaMarkdownWhatsApp(linha = '') {
     .trim();
 }
 
+function normalizarChavePreco(texto = '') {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(bovin[oa]|suin[oa]|de\s+porco|carne|de|do|da)\b/g, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function registrarCotacaoMapa(mapaPrecosKg, nomeBruto, valorNum) {
+  const val = Number(valorNum);
+  if (!nomeBruto || !Number.isFinite(val) || val < 10) return;
+  const completo = normalizarChavePreco(nomeBruto);
+  if (completo && completo.length >= 3) {
+    mapaPrecosKg.set(completo, val);
+    const tokens = completo.split(/\s+/).filter((tk) => tk.length >= 4);
+    if (tokens[0]) mapaPrecosKg.set(tokens[0], val);
+  }
+}
+
+function buscarPrecoPorKgNoMapa(mapaPrecosKg, descricao = '') {
+  if (!mapaPrecosKg || mapaPrecosKg.size === 0) return null;
+  const chave = normalizarChavePreco(descricao);
+  if (!chave) return null;
+  if (mapaPrecosKg.has(chave)) return mapaPrecosKg.get(chave);
+  const tokens = chave.split(/\s+/).filter((tk) => tk.length >= 4);
+  for (const tk of tokens) {
+    if (mapaPrecosKg.has(tk)) return mapaPrecosKg.get(tk);
+  }
+  return null;
+}
+
 /**
  * Parser determinístico (pipes `|`, quebras de linha, vírgulas ou resumo copiado do WhatsApp).
  * Usado em `#etiqueta` e como fallback resiliente caso Gemini esteja indisponível/offline.
  */
 function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
-  const textoLimpoDecimals = String(texto || '').replace(/(\d),(\d)/g, '$1.$2');
-  const linhasRaw = textoLimpoDecimals.split(/[\n|]+/);
+  const textoPreLimpo = String(texto || '')
+    .replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/(\d+)\.(?=[a-zA-ZÀ-ÿ])/g, '$1 ');
+  const linhasRaw = textoPreLimpo.split(/[\n|]+/);
 
+  const mapaPrecosKg = new Map();
   const segmentos = [];
   for (const l of linhasRaw) {
     let limpa = limparLinhaMarkdownWhatsApp(l);
     if (!limpa) continue;
-    if (/^(resumo do pedido|se precisar corrigir|se precisar ajustar|por favor, confira|para mandar para a impressora|confira os itens|confira se os itens|valores das carnes|escutadora)/i.test(limpa)) {
+    if (/https?:\/\/\S+/i.test(limpa)) continue;
+    if (/^(?:obs\s*audio\s*:\s*)?(?:audio\s+de\s+atendimento|saudacao\s+inicial|.*sem\s+pedido\s+de\s+produtos)/i.test(limpa)) {
+      continue;
+    }
+    if (/^(resumo do pedido|se precisar corrigir|se precisar ajustar|por favor, confira|para mandar para a impressora|confira os itens|confira se os itens|valores das carnes|escutadora|a[çc]ougue|mercearia\s*\/\s*frios|total\s*:)/i.test(limpa)) {
+      continue;
+    }
+    // Ignora sublinhas informativas de preço vindas de resumos copiados ("• Preço informado: R$ 55.99/kg")
+    if (/^(?:pre[çc]o\s+(?:informado|de\s+balc[aã]o)|ref)\s*:/i.test(limpa)) {
       continue;
     }
     // Remove marcadores de transcrição e prefixos naturais de conversa quando seguidos de itens reais
@@ -742,13 +793,13 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
     }
 
     // Divide por vírgula ou " e " quando separa itens/endereço/pagamento distintos
-    const ehEnderecoComNumero = /\b(rua|av|avenida|travessa|estrada|rodovia|alameda)\b/i.test(limpa) && !/\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|frango|linguica|linguiça|agua|água|carvao|carvão|queijo)\b/i.test(limpa);
+    const ehEnderecoComNumero = /\b(rua|av|avenida|travessa|estrada|rodovia|alameda)\b/i.test(limpa) && !/\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|paleta|fraldinha|costela|frango|linguica|linguiça|agua|água|carvao|carvão|queijo|leite|lombo)\b/i.test(limpa);
     const subVirgula = ehEnderecoComNumero
       ? limpa.split(/,\s+(?=(?:pago\s+|pagamento|pgto|pix|cart[aã]o|credito|cr[eé]dito|debito|d[eé]bito|dinheiro))/i)
-      : limpa.split(/,\s+(?=(?:\d|meio|um|uma|rua|av|avenida|travessa|estrada|entrega|pago\s+|pagamento|pgto|pix|cart[aã]o|credito|cr[eé]dito|debito|d[eé]bito|dinheiro|retira|balc[aã]o|cliente\s*:))/i);
+      : limpa.split(/,\s+(?=(?:\d|k\s+|meio|um|uma|dois|duas|r\$|rua|av|avenida|travessa|estrada|entrega|pago\s+|pagamento|pgto|pix|cart[aã]o|credito|cr[eé]dito|debito|d[eé]bito|dinheiro|retira|balc[aã]o|cliente\s*:|[a-zA-ZÀ-ÿ\s]+\s+\d{2,3}\.\d{2}\s*\/?\s*k))/i);
 
     for (const sv of subVirgula) {
-      const subE = sv.split(/\s+e\s+(?=\d+(?:\.\d+)?\s*(?:kg|kilos?|quilos?|g|gr|gramas?|un|und|unid|pct|pacotes?|gal[aã]o|gal[oõ]es|[aá]gua|patinho|alcatra|contra|picanha|ch[aã]|ac[eé]m|fraldinha|costela|frango|lingui[çc]a|carv[aã]o|queijo)|meio\s+(?:kg|quilo|kilo))/i);
+      const subE = sv.split(/\s+e\s+(?=\d+(?:\.\d+)?\s*(?:kg|k|kilos?|quilos?|g|gr|gramas?|un|und|unid|pct|pacotes?|cx|caixas?|gal[aã]o|gal[oõ]es|[aá]gua|patinho|alcatra|contra|picanha|ch[aã]|ac[eé]m|paleta|fraldinha|costela|lombo|frango|lingui[çc]a|carv[aã]o|queijo)|meio\s+(?:kg|k|quilo|kilo)|r\$\s*\d)/i);
       for (const sp of subE) {
         const s = sp.trim();
         if (s) segmentos.push(s);
@@ -763,6 +814,16 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
   const itens = [];
 
   for (const seg of segmentos) {
+    if (/https?:\/\/\S+/i.test(seg)) continue;
+
+    // Captura cotações de preço por kg ditas na conversa (ex: "Paleta bovina 44.99kg", "Patinho 55.99/kg", "Acém R$ 44.99 kg")
+    // Nunca transforma cotação em item pedido!
+    const mCotacao = seg.match(/^([a-zA-ZÀ-ÿ][a-zA-ZÀ-ÿ\s]{2,42}?)\s*[:\-–]?\s*(?:est[aá]|sai|fica|custa)?\s*(?:r\$\s*)?(\d{2,3}\.\d{2})\s*(?:o\s*)?\/?\s*(?:kg|kilo|quilo|k)?\s*$/i);
+    if (mCotacao && Number(mCotacao[2]) >= 10) {
+      registrarCotacaoMapa(mapaPrecosKg, mCotacao[1], mCotacao[2]);
+      continue;
+    }
+
     const mCliente = seg.match(/^(?:cliente|nome)\s*:\s*(.+)$/i);
     if (mCliente) {
       clienteNome = mCliente[1].trim();
@@ -771,7 +832,7 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
 
     const mEnd = seg.match(/^(?:entrega(?:\s+(?:na|no|em))?|endere[çc]o|local)\s*[:\-]?\s*(.+)$/i);
     if (mEnd && /\b(rua|av|avenida|travessa|estrada|rodovia|alameda|condom[ií]nio|lote|quadra|centro|cavaleiros|imbetiba|aroeira|gl[oó]ria|visconde|miramar|balc[aã]o|retira|\d+)\b/i.test(mEnd[1])) {
-      const val = mEnd[1].trim();
+      const val = limparEnderecoComanda(mEnd[1].trim());
       if (!/^_?a confirmar_?$/i.test(val)) enderecoEntrega = val;
       continue;
     }
@@ -785,7 +846,10 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
 
     const mObs = seg.match(/^(?:obs|observa[çc][aã]o|observa[çc][oõ]es)\s*:\s*(.+)$/i);
     if (mObs) {
-      observacoesGerais = observacoesGerais ? `${observacoesGerais}; ${mObs[1].trim()}` : mObs[1].trim();
+      const txtObs = mObs[1].trim();
+      if (!/sem\s+pedido\s+de\s+produtos/i.test(txtObs)) {
+        observacoesGerais = observacoesGerais ? `${observacoesGerais}; ${txtObs}` : txtObs;
+      }
       continue;
     }
 
@@ -793,12 +857,13 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
     const segSemPrefixoEnd = seg
       .replace(/^(?:meu\s+endere[çc]o\s+(?:[eé]|fica\s+(?:na|no))|pode\s+(?:entregar|mandar|enviar)\s+(?:na|no|em|para)|entregar?\s+(?:na|no|em|para)|endere[çc]o\s*[:\-]?)\s+/i, '')
       .trim();
-    const temPalavraCarneOuItem = /\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|fraldinha|costela|maminha|file|filé|bife|carne|frango|linguica|linguiça|agua|água|galao|galão|carvao|carvão|queijo|arroz|feijao|feijão|oleo|óleo|refrigerante|coca|guarana)\b/i.test(segSemPrefixoEnd);
+    const temPalavraCarneOuItem = /\b(patinho|alcatra|contra|picanha|cha|chã|acem|acém|paleta|fraldinha|costela|maminha|file|filé|bife|carne|frango|linguica|linguiça|lombo|pernil|agua|água|galao|galão|carvao|carvão|queijo|leite|arroz|feijao|feijão|oleo|óleo|refrigerante|coca|guarana)\b/i.test(segSemPrefixoEnd);
     const temPadraoEndereco = /\b(rua|av\.?|avenida|travessa|estrada|rodovia|alameda|pra[çc]a|largo|servid[aã]o|condom[ií]nio|edif[ií]cio|pr[eé]dio|lote|quadra|retirada|retira\s+no\s+balc[aã]o|balc[aã]o)\b/i.test(segSemPrefixoEnd);
     const temBairroComNumero = /\b(centro|cavaleiros|imbetiba|aroeira|gl[oó]ria|visconde|miramar|riviera|lagoa|granja|aeroporto|praia campista|cancela preta|sol y mar|novo horizonte)\b/i.test(segSemPrefixoEnd) && /(\d+|casa|apto|apartamento|bloco|-)/i.test(segSemPrefixoEnd);
 
     if (!temPalavraCarneOuItem && (temPadraoEndereco || temBairroComNumero)) {
-      enderecoEntrega = /balc[aã]o|retira/i.test(segSemPrefixoEnd) && segSemPrefixoEnd.length < 35 ? 'Retirada no Balcão' : segSemPrefixoEnd;
+      const endLimpo = limparEnderecoComanda(segSemPrefixoEnd);
+      enderecoEntrega = /balc[aã]o|retira/i.test(endLimpo) && endLimpo.length < 35 ? 'Retirada no Balcão' : endLimpo;
       continue;
     }
 
@@ -809,6 +874,35 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
       continue;
     }
 
+    // Extrai eventual prazo de entrega de frases longas conversacionais (ex: "... entregar ate as 12 horas ...")
+    const mPrazo = seg.match(/\b(?:entregar?(?:\s+pra\s+mim)?|entrega)\s+(?:at[eé]\s+(?:as|às)?\s*\d{1,2}(?::\d{2}|\s*h(?:oras?)?)?|\d{1,2}(?::\d{2}|\s*h(?:oras?)?))\b/i);
+    if (mPrazo && seg.length > 60) {
+      const prazoTxt = mPrazo[0].replace(/pra\s+mim\s+/i, '').trim();
+      if (!observacoesGerais.toLowerCase().includes(prazoTxt.toLowerCase())) {
+        observacoesGerais = observacoesGerais ? `${observacoesGerais}; ${prazoTxt}` : prazoTxt;
+      }
+    }
+
+    // Bloqueia frases conversacionais/técnicas longas (ex: suporte técnico, áudio longo "fazendo favor... ta bom?")
+    const ehFraseConversacional =
+      seg.length > 85 ||
+      /\b(fazendo\s+favor|eu\s+agrade[çc]o|t[aá]\s+bom|impressora|comando\s+no\s+computador|conex[aã]o\s+dura|pode\s+usar|remotedesktop)\b/i.test(seg);
+    if (ehFraseConversacional) {
+      const mItemInicioLongo = seg.match(/^(um|uma|dois|duas|\d+(?:\.\d+)?)\s+(queijo|leite|[aá]gua|patinho|alcatra|picanha|ac[eé]m|paleta|lombo|frango|lingui[çc]a)\b/i);
+      if (mItemInicioLongo) {
+        const qIni = /^uma?$/i.test(mItemInicioLongo[1]) ? '1' : (/^(dois|duas)$/i.test(mItemInicioLongo[1]) ? '2' : mItemInicioLongo[1]);
+        const descIni = mItemInicioLongo[2];
+        const prepSemi = /semi\s*desnatad/i.test(seg) ? 'semi desnatado misturado' : '';
+        itens.push({
+          descricao: descIni,
+          quantidade: qIni,
+          unidade: normalizarUnidadeEtiqueta('', descIni),
+          preparo: prepSemi,
+        });
+      }
+      continue;
+    }
+
     // Ignora perguntas ou saudações/confirmações conversacionais sem produto
     if (/\?\s*$/.test(seg) && !/^\d/.test(seg)) {
       continue;
@@ -816,54 +910,89 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
     if (/^(oi|ol[aá]|bom dia|boa tarde|boa noite|tudo bem|ok|okay|sim|n[aã]o|obrigad[oa]|valeu|combinado|certo|certinho|perfeito|beleza|anotado|pode deixar|pedido confirmado|pedido anotado)[!.,\s]*$/i.test(seg)) {
       continue;
     }
-    if (!/^\d/.test(seg) && !temPalavraCarneOuItem && /^(combinado|certo|perfeito|beleza|pode deixar|j[aá]\s+estou|j[aá]\s+vou|aguarde|aguardo|um\s+momento|s[oó]\s+um|obrigad)/i.test(seg)) {
+    if (!/^\d/.test(seg) && !temPalavraCarneOuItem && /^(combinado|certo|perfeito|beleza|pode deixar|j[aá]\s+estou|j[aá]\s+vou|aguarde|aguardo|um\s+momento|s[oó]\s+um|obrigad|fala\s+meu|preciso\s+que\s+algu[eé]m|eu\s+recebi)/i.test(seg)) {
       continue;
     }
 
-    // Parse de item com quantidade + unidade
+    // Parse de item com quantidade + unidade (ou pedido em reais R$)
     let quantidade = '1';
     let unidadeRaw = '';
+    let valorPedidoReais = null;
     let resto = seg;
 
-    // Caso especial: "2 saquinhos de 500g de patinho moído"
-    const mSaq = seg.match(/^(\d+)\s*(?:saquinhos?|pacotes?|pcts?|bandejas?)\s*(?:de\s+)?(\d+(?:\.\d+)?\s*(?:g|gr|kg))\s*(?:de\s+)?(.+)$/i);
-    if (mSaq) {
-      const qtdSacos = Number(mSaq[1]) || 1;
-      const pesoRaw = mSaq[2].toLowerCase().replace(/\s+/g, '');
-      const gramas = pesoRaw.endsWith('kg')
-        ? parseFloat(pesoRaw) * 1000
-        : parseFloat(pesoRaw);
-      const totalKg = Number(((qtdSacos * gramas) / 1000).toFixed(2));
-      quantidade = String(totalKg);
-      unidadeRaw = 'KG';
-      const detalheSaco = `${qtdSacos} saquinhos de ${mSaq[2].trim()}`;
-      const { descricao, preparo } = extrairCorteEDescricao(mSaq[3]);
-      itens.push({
-        descricao,
-        quantidade,
-        unidade: 'KG',
-        preparo: preparo ? `${preparo} (${detalheSaco})` : detalheSaco,
-      });
-      continue;
-    }
-
-    // Caso especial: "meio quilo de patinho moído"
-    const mMeio = seg.match(/^meio\s+(?:quilo|kilo|kg)\s*(?:de\s+|-\s*)?(.+)$/i);
-    if (mMeio) {
-      quantidade = '0.5';
-      unidadeRaw = 'KG';
-      resto = mMeio[1];
+    // Caso 0: Pedido por valor em reais ("R$ 40 de patinho moído", "40 reais de acém", "35$ de paleta")
+    const mReaisInicio = seg.match(/^r\$\s*(\d+(?:\.\d{1,2})?)\s*(?:de\s+|-\s*)?(.+)$/i);
+    const mReaisSufixo = !mReaisInicio
+      ? seg.match(/^(\d+(?:\.\d{1,2})?)\s*(?:reais|r\$|\$)\s*(?:de\s+|-\s*)?(.+)$/i)
+      : null;
+    if (mReaisInicio || mReaisSufixo) {
+      const mVal = mReaisInicio || mReaisSufixo;
+      valorPedidoReais = Number(mVal[1]);
+      quantidade = String(mVal[1]);
+      unidadeRaw = 'R$';
+      resto = mVal[2];
     } else {
-      const mQtdUn = seg.match(/^(\d+(?:\.\d+)?)\s*(kg|kilos?|quilos?|g|gr|gramas?|un|und|unid|unidades?|pct|pacotes?|fd|fardos?|cx|caixas?|lt?|litros?|gal[aã]o|gal[oõ]es|garraf[aã]o|bandejas?|pe[çc]as?|x)\b\s*(?:de\s+|-\s*)?(.+)$/i);
-      if (mQtdUn) {
-        quantidade = mQtdUn[1];
-        unidadeRaw = mQtdUn[2];
-        resto = mQtdUn[3];
+      // Caso 1: "2 saquinhos de 500g de patinho moído"
+      const mSaq = seg.match(/^(\d+)\s*(?:saquinhos?|pacotes?|pcts?|bandejas?)\s*(?:de\s+)?(\d+(?:\.\d+)?\s*(?:g|gr|kg))\s*(?:de\s+)?(.+)$/i);
+      if (mSaq) {
+        const qtdSacos = Number(mSaq[1]) || 1;
+        const pesoRaw = mSaq[2].toLowerCase().replace(/\s+/g, '');
+        const gramas = pesoRaw.endsWith('kg')
+          ? parseFloat(pesoRaw) * 1000
+          : parseFloat(pesoRaw);
+        const totalKg = Number(((qtdSacos * gramas) / 1000).toFixed(2));
+        quantidade = String(totalKg);
+        const detalheSaco = `${qtdSacos} saquinhos de ${mSaq[2].trim()}`;
+        const { descricao, preparo } = extrairCorteEDescricao(mSaq[3]);
+        itens.push({
+          descricao,
+          quantidade,
+          unidade: 'KG',
+          preparo: preparo ? `${preparo} (${detalheSaco})` : detalheSaco,
+        });
+        continue;
+      }
+
+      // Caso 2: "meio quilo / 1/2 kg / k patinho / 1k paleta / 1.k. lombo / um queijo / 12 caixas"
+      const mMeio = seg.match(/^(?:meio\s+(?:k\.?|kg|quilo|kilo)|1\/2\s*(?:k\.?|kg|quilo|kilo))\s*(?:de\s+|-\s*)?(.+)$/i);
+      const mKLose = !mMeio ? seg.match(/^k\.?\s+(?:de\s+|-\s*)?(.+)$/i) : null;
+      const mNumK = !mMeio && !mKLose ? seg.match(/^(\d+(?:\.\d+)?)\s*\.?\s*k\.?\b\s*(?:de\s+|-\s*)?(.+)$/i) : null;
+      const mWordQtd = !mMeio && !mKLose && !mNumK ? seg.match(/^(um|uma|dois|duas|tr[eê]s|quatro|cinco)\s+(?:de\s+|-\s*)?(.+)$/i) : null;
+
+      if (mMeio) {
+        quantidade = '0.5';
+        unidadeRaw = 'KG';
+        resto = mMeio[1];
+      } else if (mKLose) {
+        quantidade = '1';
+        unidadeRaw = 'KG';
+        resto = mKLose[1];
+      } else if (mNumK) {
+        quantidade = mNumK[1];
+        unidadeRaw = 'KG';
+        resto = mNumK[2];
+      } else if (mWordQtd) {
+        const mapaNum = { um: '1', uma: '1', dois: '2', duas: '2', tres: '3', três: '3', quatro: '4', cinco: '5' };
+        quantidade = mapaNum[mWordQtd[1].toLowerCase()] || '1';
+        const mUnDepois = mWordQtd[2].match(/^(kg|kilos?|quilos?|cx|caixas?|pct|pacotes?|fd|fardos?|lt|litros?|gal[aã]o|gal[oõ]es)\b\s*(?:de\s+|-\s*)?(.+)$/i);
+        if (mUnDepois) {
+          unidadeRaw = mUnDepois[1];
+          resto = mUnDepois[2];
+        } else {
+          resto = mWordQtd[2];
+        }
       } else {
-        const mQtd = seg.match(/^(\d+(?:\.\d+)?)\s+(?:de\s+|-\s*)?(.+)$/i);
-        if (mQtd) {
-          quantidade = mQtd[1];
-          resto = mQtd[2];
+        const mQtdUn = seg.match(/^(\d+(?:\.\d+)?)\s*(kg|kilos?|quilos?|g|gr|gramas?|un|und|unid|unidades?|pct|pacotes?|fd|fardos?|cx|caixas?|lt?|litros?|gal[aã]o|gal[oõ]es|garraf[aã]o|bandejas?|pe[çc]as?|x)\b\s*(?:de\s+|-\s*)?(.+)$/i);
+        if (mQtdUn) {
+          quantidade = mQtdUn[1];
+          unidadeRaw = mQtdUn[2];
+          resto = mQtdUn[3];
+        } else {
+          const mQtd = seg.match(/^(\d+(?:\.\d+)?)\s+(?:de\s+|-\s*)?(.+)$/i);
+          if (mQtd) {
+            quantidade = mQtd[1];
+            resto = mQtd[2];
+          }
         }
       }
     }
@@ -877,24 +1006,34 @@ function parsearTextoEtiquetaDeterministico(texto = '', metadados = {}) {
       resto = resto.slice(0, mPrecoFinal.index).trim();
     }
 
-    const { descricao, preparo } = extrairCorteEDescricao(resto);
+    const { descricao: descBruta, preparo } = extrairCorteEDescricao(resto);
+    const descricao = limparNomeItemTermica(descBruta);
     if (!descricao) continue;
 
-    const unidade = normalizarUnidadeEtiqueta(unidadeRaw, descricao);
+    const unidade = valorPedidoReais > 0 ? 'R$' : normalizarUnidadeEtiqueta(unidadeRaw, descricao);
     const itemParsed = {
       descricao,
       quantidade: String(quantidade),
       unidade,
       preparo,
     };
+    if (valorPedidoReais !== null && valorPedidoReais > 0) itemParsed.valorPedidoReais = valorPedidoReais;
     if (precoInformadoLinha !== null) itemParsed.precoInformado = precoInformadoLinha;
     itens.push(itemParsed);
   }
 
+  // Anexa preço/kg cotado na conversa apenas aos itens realmente pedidos
+  itens.forEach((it) => {
+    if (!it.precoPorKg && !it.valorPedidoReais) {
+      const precoRef = buscarPrecoPorKgNoMapa(mapaPrecosKg, it.descricao);
+      if (precoRef) it.precoPorKg = precoRef;
+    }
+  });
+
   return {
     clienteNome: clienteNome || metadados.clienteNome || 'Cliente Balcao',
     clienteTelefone: metadados.clienteTelefone || '',
-    enderecoEntrega: enderecoEntrega || metadados.enderecoEntrega || 'A confirmar',
+    enderecoEntrega: limparEnderecoComanda(enderecoEntrega || metadados.enderecoEntrega || '') || 'A confirmar',
     formaPagamento: formaPagamento || metadados.formaPagamento || 'A confirmar',
     observacoesGerais,
     itens,
@@ -920,11 +1059,20 @@ function sanitizarPedidoExtraido(raw = {}, fallbackMeta = {}) {
   const itens = itensRaw
     .filter((it) => it && (it.descricao || it.nome || it.produto))
     .map((it) => {
-      const descricao = String(it.descricao || it.nome || it.produto || '').trim();
-      const quantidade = String(it.quantidade ?? '1').replace(',', '.').trim() || '1';
-      const unidade = normalizarUnidadeEtiqueta(it.unidade || '', descricao);
+      const descricao = limparNomeItemTermica(String(it.descricao || it.nome || it.produto || '').trim());
+      const valorPedidoReais = it.valorPedidoReais !== undefined && it.valorPedidoReais !== null && Number(it.valorPedidoReais) > 0
+        ? Number(it.valorPedidoReais)
+        : null;
+      const quantidade = valorPedidoReais
+        ? String(valorPedidoReais)
+        : (String(it.quantidade ?? '1').replace(',', '.').trim() || '1');
+      const unidade = valorPedidoReais ? 'R$' : normalizarUnidadeEtiqueta(it.unidade || '', descricao);
       const preparo = String(it.preparo || it.observacao_corte || it.corte || '').trim();
       const itemLimpo = { descricao, quantidade, unidade, preparo };
+      if (valorPedidoReais) itemLimpo.valorPedidoReais = valorPedidoReais;
+      if (it.precoPorKg !== undefined && it.precoPorKg !== null && Number(it.precoPorKg) > 0) {
+        itemLimpo.precoPorKg = Number(it.precoPorKg);
+      }
       if (it.precoInformado !== undefined && it.precoInformado !== null && Number(it.precoInformado) > 0) {
         itemLimpo.precoInformado = Number(it.precoInformado);
       }
@@ -934,7 +1082,7 @@ function sanitizarPedidoExtraido(raw = {}, fallbackMeta = {}) {
   return {
     clienteNome: String(raw.clienteNome || raw.cliente_nome || fallbackMeta.clienteNome || 'Cliente Balcao').trim(),
     clienteTelefone: String(raw.clienteTelefone || fallbackMeta.clienteTelefone || '').trim(),
-    enderecoEntrega: String(raw.enderecoEntrega || raw.endereco || fallbackMeta.enderecoEntrega || 'A confirmar').trim(),
+    enderecoEntrega: limparEnderecoComanda(String(raw.enderecoEntrega || raw.endereco || fallbackMeta.enderecoEntrega || 'A confirmar').trim()) || 'A confirmar',
     formaPagamento: String(raw.formaPagamento || raw.forma_pagamento || fallbackMeta.formaPagamento || 'A confirmar').trim(),
     observacoesGerais: String(raw.observacoesGerais || raw.observacoes || '').trim(),
     itens,
@@ -994,11 +1142,14 @@ async function extrairPedidoEstruturadoEscutadora(historicoOuTexto, opcoes = {})
 Sua única tarefa é ler ${isEtiquetaExplicita ? 'a instrução explícita enviada pela atendente para etiqueta' : 'a transcrição silenciosa entre cliente e balcão'} e extrair um JSON estrito do pedido combinado.
 
 REGRAS OBRIGATÓRIAS:
-1. Extraia SOMENTE itens, quantidades, unidades (KG, G, UN, PCT, FD, CX, LT), detalhes de corte/preparo, endereço/retirada e forma de pagamento que foram REALMENTE pedidos/combinados.
-2. NUNCA invente, deduza ou estime preços em R$! Deixe "precoInformado": null a menos que um preço tenha sido explicitamente dito no texto.
-3. Coloque TODO detalhe de corte, moagem (ex: "moído 2x", "bife fino", "picado para panela", "2 saquinhos de 500g", "sem gordura", "com osso") no campo "preparo".
-4. Se houve troca, remoção ou correção ao longo da conversa, retorne apenas o estado final combinado.
-5. Separe cada produto distinto em um item separado no array "itens".
+1. Extraia SOMENTE itens, quantidades, unidades (KG, G, UN, PCT, FD, CX, LT, R$), detalhes de corte/preparo, endereço/retirada e forma de pagamento que foram REALMENTE pedidos/combinados pelo cliente.
+2. NUNCA transforme tabelas ou respostas de cotação de preço/kg da atendente (ex: "Paleta 44,99 kg, Patinho 55,99 kg, Acém 44,99 kg") em itens pedidos! Se o cliente NÃO pediu aquele corte, descarte-o; se pediu, coloque o preço/kg citado apenas no campo "precoPorKg" (nunca cole o preço dentro de "descricao").
+3. NUNCA invente, deduza ou estime preços em R$! Deixe "precoPorKg": null e "precoInformado": null a menos que um preço tenha sido explicitamente dito no texto.
+4. Se o cliente pedir por valor em reais (ex: "me vê R$ 40 de patinho moído"), preencha "valorPedidoReais": 40, "quantidade": "40", "unidade": "R$".
+5. Coloque TODO detalhe de corte, moagem ou preparo (ex: "moído 2x", "bife fino", "picado para panela", "2 saquinhos de 500g", "sem gordura", "semi desnatado misturado") no campo "preparo".
+6. NUNCA copie frases conversacionais, pedidos de favor, links ou horários de entrega dentro de "descricao" — prazos como "entregar até 12h" vão para "observacoesGerais".
+7. Se houve troca, remoção ou correção ao longo da conversa, retorne apenas o estado final combinado.
+8. Separe cada produto distinto em um item separado no array "itens".
 ${contextoPrevia}
 Responda APENAS com JSON válido (sem markdown):
 {
@@ -1012,6 +1163,8 @@ Responda APENAS com JSON válido (sem markdown):
       "quantidade": "1.5",
       "unidade": "KG",
       "preparo": "moído 2x bem fininho",
+      "precoPorKg": 55.99,
+      "valorPedidoReais": null,
       "precoInformado": null
     }
   ]
@@ -1045,34 +1198,78 @@ Responda APENAS com JSON válido (sem markdown):
   return deterministico;
 }
 
+const EMOJIS_NUMEROS_RESUMO = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+
+function formatarNumeroItemWhatsApp(indice1Base) {
+  return EMOJIS_NUMEROS_RESUMO[indice1Base - 1] || `${indice1Base}.`;
+}
+
 /**
  * Formata a prévia limpa do pedido para revisão da Jussara e do cliente no WhatsApp (`#resumo`).
  * Nunca inventa ou estima valores não ditos na conversa.
  */
 function formatarResumoPedidoWhatsApp(pedido = {}, opcoes = {}) {
   const itens = Array.isArray(pedido.itens) ? pedido.itens : [];
-  const linhasItens = itens.map((it) => {
-    const qtd = String(it.quantidade || '1').trim();
-    const un = String(it.unidade || '').trim().toUpperCase();
-    const qtdDisplay = un && !qtd.toUpperCase().includes(un) ? `${qtd} ${un}` : qtd;
-    const nome = String(it.descricao || it.nome || 'Item').trim();
-    const prep = String(it.preparo || it.observacao_corte || '').trim();
-    const prepTxt = prep && !/^(padrao|padrão|normal)$/i.test(prep) ? ` _(${prep})_` : '';
-    const precoTxt = Number(it.precoInformado) > 0
-      ? ` — *R$ ${Number(it.precoInformado).toFixed(2).replace('.', ',')}*`
-      : '';
-    return `• *${qtdDisplay} - ${nome}*${prepTxt}${precoTxt}`;
+  const itensAcougue = [];
+  const itensMercearia = [];
+  itens.forEach((it) => {
+    if (classificarSetorItem(it) === 'ACOUGUE') itensAcougue.push(it);
+    else itensMercearia.push(it);
   });
 
+  let contador = 0;
+  const formatarBloco = (tituloGrupo, lista) => {
+    if (!lista.length) return [];
+    const linhas = [tituloGrupo];
+    lista.forEach((it) => {
+      contador += 1;
+      const numBadge = formatarNumeroItemWhatsApp(contador);
+      const nome = limparNomeItemTermica(String(it.descricao || it.nome || 'Item').trim());
+      const prep = String(it.preparo || it.observacao_corte || '').trim();
+      const temPrep = Boolean(prep && !/^(padrao|padrão|normal|conferir)$/i.test(prep));
+      const valorReais = Number(it.valorPedidoReais || 0);
+
+      if (valorReais > 0) {
+        const valorFmt = valorReais.toFixed(2).replace('.', ',');
+        const sufixoPrep = temPrep ? ` _(${prep} • pedido por valor)_` : ' _(pedido por valor)_';
+        linhas.push(`${numBadge} *R$ ${valorFmt} — ${nome}*${sufixoPrep}`);
+      } else {
+        const qtd = String(it.quantidade || '1').trim().replace('.', ',');
+        const un = String(it.unidade || '').trim().toUpperCase();
+        const qtdDisplay = un && !qtd.toUpperCase().includes(un) ? `${qtd} ${un}` : qtd;
+        const prepTxt = temPrep ? ` _(${prep})_` : '';
+        const precoTxt = Number(it.precoInformado) > 0 && !(Number(it.precoPorKg) > 0)
+          ? ` — *R$ ${Number(it.precoInformado).toFixed(2).replace('.', ',')}*`
+          : '';
+        linhas.push(`${numBadge} *${qtdDisplay} — ${nome}*${prepTxt}${precoTxt}`);
+      }
+
+      if (Number(it.precoPorKg) > 0) {
+        linhas.push(`    • Preço informado: R$ ${Number(it.precoPorKg).toFixed(2).replace('.', ',')}/kg`);
+      }
+    });
+    return linhas;
+  };
+
+  const blocosItens = [];
+  if (itensAcougue.length > 0) {
+    blocosItens.push(...formatarBloco('🥩 *AÇOUGUE*', itensAcougue));
+  }
+  if (itensMercearia.length > 0) {
+    if (blocosItens.length > 0) blocosItens.push('');
+    blocosItens.push(...formatarBloco('🛒 *MERCEARIA / FRIOS*', itensMercearia));
+  }
+
+  const endLimpo = limparEnderecoComanda(pedido.enderecoEntrega || '');
   const temEntregaValida =
-    pedido.enderecoEntrega &&
-    pedido.enderecoEntrega !== 'A confirmar' &&
-    pedido.enderecoEntrega !== 'Entrega / Balcao (Verificar conversa)';
+    endLimpo &&
+    endLimpo !== 'A confirmar' &&
+    endLimpo !== 'Entrega / Balcao (Verificar conversa)';
   const sufixoConfirmarEnd = pedido.enderecoPendenteConfirmacao
     ? ' _(endereço salvo — confirma entrega neste endereço?)_'
     : '';
   const entrega = temEntregaValida
-    ? `${pedido.enderecoEntrega}${sufixoConfirmarEnd}`
+    ? `${endLimpo}${sufixoConfirmarEnd}`
     : '_A confirmar_';
 
   const pgto =
@@ -1088,8 +1285,10 @@ function formatarResumoPedidoWhatsApp(pedido = {}, opcoes = {}) {
 
   const partes = [
     titulo,
-    ...linhasItens,
     '',
+    ...blocosItens,
+    '',
+    `📦 *Total:* ${itens.length} ${itens.length === 1 ? 'item' : 'itens'}`,
     `📍 *Entrega:* ${entrega}`,
     `💳 *Pagamento:* ${pgto}`,
   ];
