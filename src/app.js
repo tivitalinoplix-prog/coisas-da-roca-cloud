@@ -2383,6 +2383,12 @@ app.get('/api/impressao/pollers', autenticarWorkerInterno, (req, res) => {
 app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
   try {
     const metaWorker = registrarPollerImpressao(req);
+    if (process.env.AUTOMACOES_PAUSADAS === 'true' || process.env.BLOQUEAR_FILA_IMPRESSAO === 'true') {
+      return res.json({ job: null, servidorPausado: true });
+    }
+    if (!req.headers['x-worker-version'] || metaWorker.version === '1.0') {
+      return res.json({ job: null, legadoBloqueado: true });
+    }
     const agoraMs = Date.now();
     let temWorkerModernoAtivo = false;
     for (const info of pollersImpressaoAtivos.values()) {
@@ -2390,9 +2396,6 @@ app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
         temWorkerModernoAtivo = true;
         break;
       }
-    }
-    if ((!req.headers['x-worker-version'] || metaWorker.version === '1.0') && temWorkerModernoAtivo) {
-      return res.json({ job: null, legadoBloqueado: true });
     }
     if (impressaoTermicaService && typeof impressaoTermicaService.buscarProximoPedidoFila === 'function') {
       const versaoNum = parseFloat(String(metaWorker.version || '0')) || 0;
