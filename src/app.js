@@ -2106,6 +2106,13 @@ function registrarPollerImpressao(req) {
   const ua = String(req.headers['user-agent'] || '').slice(0, 60);
   const chave = `${ip}|${host}|${pid}`;
   const agoraMs = Date.now();
+  let temWorkerModernoAtivo = false;
+  for (const info of pollersImpressaoAtivos.values()) {
+    if (info.version && info.version !== '1.0' && agoraMs - info.ultimoPollMs <= 60 * 1000) {
+      temWorkerModernoAtivo = true;
+      break;
+    }
+  }
   pollersImpressaoAtivos.set(chave, {
     ip,
     host,
@@ -2117,7 +2124,7 @@ function registrarPollerImpressao(req) {
     ultimoPollMs: agoraMs,
   });
   if (
-    version !== '1.0' &&
+    (version !== '1.0' || !temWorkerModernoAtivo) &&
     agoraMs - ultimoHeartbeatImpressaoSalvoMs >= 30 * 1000 &&
     redisService &&
     typeof redisService.registrarHeartbeatImpressao === 'function'
@@ -2145,12 +2152,22 @@ app.get('/api/impressao/pollers', autenticarWorkerInterno, (req, res) => {
 app.get('/api/impressao/proximo', autenticarWorkerInterno, async (req, res) => {
   try {
     const metaWorker = registrarPollerImpressao(req);
-    if (!req.headers['x-worker-version'] || metaWorker.version === '1.0') {
+    const agoraMs = Date.now();
+    let temWorkerModernoAtivo = false;
+    for (const info of pollersImpressaoAtivos.values()) {
+      if (info.version && info.version !== '1.0' && agoraMs - info.ultimoPollMs <= 60 * 1000) {
+        temWorkerModernoAtivo = true;
+        break;
+      }
+    }
+    if ((!req.headers['x-worker-version'] || metaWorker.version === '1.0') && temWorkerModernoAtivo) {
       return res.json({ job: null, legadoBloqueado: true });
     }
     if (impressaoTermicaService && typeof impressaoTermicaService.buscarProximoPedidoFila === 'function') {
       const versaoNum = parseFloat(String(metaWorker.version || '0')) || 0;
-      const job = await impressaoTermicaService.buscarProximoPedidoFila({ incluirTeste48: versaoNum >= 3.5 });
+      const job = await impressaoTermicaService.buscarProximoPedidoFila({
+        incluirTeste48: versaoNum >= 3.5 || !temWorkerModernoAtivo,
+      });
       if (job) {
         console.log(`[Impressao Proximo] Job ${job.id} (#${job.pedido_id}) entregue -> host=${metaWorker.host} ip=${metaWorker.ip} printer=${metaWorker.printer} v=${metaWorker.version}`);
       }
@@ -2290,6 +2307,7 @@ app.post('/api/expediente/fechamento', autenticarWorkerInterno, async (req, res)
 app.get('/instalar-caixa1', (req, res) => {
   const scriptInstalador = `# Instalador Automatico Caixa 1 - Coisas da Roca
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Write-Host "Iniciando instalacao/atualizacao do Worker Bematech no Caixa 1..." -ForegroundColor Cyan
 
 # Encerra eventuais workers duplicados/antigos antes de atualizar
