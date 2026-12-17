@@ -103,6 +103,22 @@ try {
 }
 
 const cacheImpressoesHumanas = new Map(); // chave -> timestampMs (idempotência de 3 min)
+const timersImpressaoAgendada = new Map(); // chave -> { timeoutId, presenceInterval, criadoEm }
+const JANELA_IMPRESSAO_SEGURA_MS = Math.max(0, Number(process.env.JANELA_IMPRESSAO_SEGURA_MS || 10000));
+
+function cancelarImpressaoAgendada(chavePrincipal = '', chaveAlternativa = '') {
+  let cancelou = false;
+  for (const k of [chavePrincipal, chaveAlternativa].filter(Boolean)) {
+    const entry = timersImpressaoAgendada.get(k);
+    if (entry) {
+      if (entry.timeoutId) clearTimeout(entry.timeoutId);
+      if (entry.presenceInterval) clearInterval(entry.presenceInterval);
+      timersImpressaoAgendada.delete(k);
+      cancelou = true;
+    }
+  }
+  return cancelou;
+}
 
 function carregarTelefonesEquipeInterna() {
   const brutos = [
@@ -1064,7 +1080,7 @@ async function resolverAlvoComandoEscutadora(textoComando, chaveCanonica, telefo
 /**
  * Opção A: gera prévia limpa (`> *Resumo do Pedido*`) sem inventar preços e salva pendente no Redis.
  */
-async function executarComandoResumo(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal) {
+async function gerarESalvarPreviaResumo({ texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal, reacao = '📋' }) {
   const { chaveAlvo, telAlvo } = await resolverAlvoComandoEscutadora(texto, chaveCanonica, telefoneReal, normalizado);
   const historico = await buscarHistoricoParaEscutadora(chaveAlvo, normalizado?.sessionKey);
   const sessao = await redisService.obterSessao(chaveAlvo) || (normalizado?.sessionKey ? await redisService.obterSessao(normalizado.sessionKey) : null);
@@ -1081,7 +1097,7 @@ async function executarComandoResumo(texto, destinoEnvio, normalizado, chaveCano
     } else {
       await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❓');
     }
-    return true;
+    return null;
   }
 
   const extraido = await extrairPedidoEstruturadoEscutadora(historico, {
@@ -1099,7 +1115,7 @@ async function executarComandoResumo(texto, destinoEnvio, normalizado, chaveCano
     } else {
       await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❓');
     }
-    return true;
+    return null;
   }
 
   const chavesContato = [chaveAlvo, telResolvido, telAlvo, normalizado?.sessionKey].filter(Boolean);
@@ -1137,7 +1153,126 @@ async function executarComandoResumo(texto, destinoEnvio, normalizado, chaveCano
 
   const msgResumo = formatarResumoPedidoWhatsApp(dadosPrevia);
   await enviarERegistrarBot(chaveCanonica, destinoEnvio, msgResumo);
-  await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '📋');
+  await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, reacao);
+  return { dadosPrevia, chaveAlvo, telAlvo: telResolvido || telAlvo };
+}
+
+async function executarComandoResumo(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal) {
+  await gerarESalvarPreviaResumo({
+    texto,
+    destinoEnvio,
+    normalizado,
+    chaveCanonica,
+    telefoneReal,
+    reacao: '📋',
+  });
+  return true;
+}
+
+function agendarTimerImpressaoComPontinhos({
+  chaveAlvo,
+  telAlvo,
+  destinoEnvio,
+  normalizado,
+  prefixoPedidoId = 'BAL',
+  dadosPrevia,
+}) {
+  cancelarImpressaoAgendada(chaveAlvo, normalizado?.sessionKey);
+
+  if (whatsappAdapter?.enviarPresencaUniversal) {
+    whatsappAdapter.enviarPresencaUniversal(destinoEnvio, 'composing').catch(() => {});
+  }
+
+  const presenceInterval = setInterval(() => {
+    if (whatsappAdapter?.enviarPresencaUniversal) {
+      whatsappAdapter.enviarPresencaUniversal(destinoEnvio, 'composing').catch(() => {});
+    }
+  }, 3500);
+  if (typeof presenceInterval.unref === 'function') presenceInterval.unref();
+
+  const timeoutId = setTimeout(async () => {
+    clearInterval(presenceInterval);
+    timersImpressaoAgendada.delete(chaveAlvo);
+    try {
+      await executarImpressaoEscutadora({
+        chaveAlvo,
+        telAlvo,
+        destinoEnvio,
+        normalizado,
+        prefixoPedidoId,
+        pedidoExtraidoPronto: dadosPrevia,
+        pularAutoResumo: true,
+      });
+    } catch (err) {
+      console.error('[app] Erro ao executar impressao apos janela:', err.message);
+      await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '⚠️');
+    }
+  }, JANELA_IMPRESSAO_SEGURA_MS);
+  if (typeof timeoutId.unref === 'function') timeoutId.unref();
+
+  timersImpressaoAgendada.set(chaveAlvo, {
+    timeoutId,
+    presenceInterval,
+    criadoEm: Date.now(),
+  });
+}
+
+/**
+ * Fluxo unificado (Figurinha "Pedido Confirmado" e 🖨️ / #imprimir sem texto):
+ * 1) Sobe o Resumo imediatamente + reage ⏳ + mantém "digitando..." (pontinhos)
+ * 2) Aguarda janela de 10s (se houver ✏️ ou ❌, corrige/cancela antes de gastar papel)
+ * 3) Imprime automaticamente na Bematech ao fim dos 10s sem precisar de 2º comando.
+ */
+async function executarImpressaoComResumoEJanela({
+  chaveAlvo,
+  telAlvo,
+  destinoEnvio,
+  normalizado,
+  prefixoPedidoId = 'BAL',
+}) {
+  cancelarImpressaoAgendada(chaveAlvo, normalizado?.sessionKey);
+  await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '⏳');
+  if (whatsappAdapter?.enviarPresencaUniversal) {
+    whatsappAdapter.enviarPresencaUniversal(destinoEnvio, 'composing').catch(() => {});
+  }
+
+  let dadosPrevia = await obterPreviaResumoPendenteUnificada(chaveAlvo, normalizado?.sessionKey);
+  const historicoAtual = await buscarHistoricoParaEscutadora(chaveAlvo, normalizado?.sessionKey);
+  const temNovosTurnos = Boolean(
+    dadosPrevia &&
+    historicoAtual.some((h) => {
+      const c = String(h?.content || '').trim();
+      return c && !c.startsWith('#') && !isGatilhoNaturalPuroSemItens(c) && Number(h.timestamp || 0) > Number(dadosPrevia.criadoEm || 0);
+    })
+  );
+
+  if (!dadosPrevia || !Array.isArray(dadosPrevia.itens) || dadosPrevia.itens.length === 0 || temNovosTurnos) {
+    const gerado = await gerarESalvarPreviaResumo({
+      texto: '#resumo',
+      destinoEnvio,
+      normalizado,
+      chaveCanonica: chaveAlvo,
+      telefoneReal: telAlvo,
+      reacao: '⏳',
+    });
+    if (!gerado) return true;
+    dadosPrevia = gerado.dadosPrevia;
+  } else {
+    // Prévia já existia: sobe novamente se ainda não foi exibida nos últimos 30s
+    if (Date.now() - Number(dadosPrevia.criadoEm || 0) > 30000) {
+      const msgResumo = formatarResumoPedidoWhatsApp(dadosPrevia);
+      await enviarERegistrarBot(chaveAlvo, destinoEnvio, msgResumo);
+    }
+  }
+
+  agendarTimerImpressaoComPontinhos({
+    chaveAlvo,
+    telAlvo: dadosPrevia?.clienteTelefone || telAlvo,
+    destinoEnvio,
+    normalizado,
+    prefixoPedidoId,
+    dadosPrevia,
+  });
   return true;
 }
 
@@ -1179,6 +1314,7 @@ async function executarComandoCorrigir(texto, destinoEnvio, normalizado, chaveCa
     return true;
   }
 
+  const haviaJanelaAgendada = cancelarImpressaoAgendada(chaveCanonica, normalizado?.sessionKey);
   const previa = await obterPreviaResumoPendenteUnificada(chaveCanonica, normalizado?.sessionKey);
   if (previa && Array.isArray(previa.itens) && previa.itens.length > 0) {
     const corrigido = await aplicarCorrecaoPedidoEscutadora(previa, instrucao);
@@ -1206,6 +1342,16 @@ async function executarComandoCorrigir(texto, destinoEnvio, normalizado, chaveCa
     const msgResumo = formatarResumoPedidoWhatsApp(previaAtualizada);
     await enviarERegistrarBot(chaveCanonica, destinoEnvio, msgResumo);
     await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '✏️');
+    if (haviaJanelaAgendada) {
+      agendarTimerImpressaoComPontinhos({
+        chaveAlvo: chaveCanonica,
+        telAlvo: previaAtualizada.clienteTelefone || telefoneReal || chaveCanonica,
+        destinoEnvio,
+        normalizado,
+        prefixoPedidoId: 'BAL',
+        dadosPrevia: previaAtualizada,
+      });
+    }
     return true;
   }
 
@@ -1248,12 +1394,23 @@ async function executarComandoCorrigir(texto, destinoEnvio, normalizado, chaveCa
 
 async function executarComandoCancelar(texto, destinoEnvio, normalizado, chaveCanonica, telefoneReal) {
   const chavesContato = [chaveCanonica, telefoneReal, normalizado?.sessionKey].filter(Boolean);
+  const cancelouJanelaAntesImprimir = cancelarImpressaoAgendada(chaveCanonica, normalizado?.sessionKey);
 
   if (typeof redisService.limparPreviaResumoPendente === 'function') {
     await redisService.limparPreviaResumoPendente(chaveCanonica).catch(() => {});
     if (normalizado?.sessionKey && normalizado.sessionKey !== chaveCanonica) {
       await redisService.limparPreviaResumoPendente(normalizado.sessionKey).catch(() => {});
     }
+  }
+
+  if (cancelouJanelaAntesImprimir) {
+    await reagirMensagemSeguro(destinoEnvio, normalizado?.messageId, '❌');
+    await enviarERegistrarBot(
+      chaveCanonica,
+      destinoEnvio,
+      '❌ *Impressão cancelada antes de sair na impressora.*'
+    );
+    return true;
   }
 
   const ultimoImpresso = typeof redisService.obterUltimoPedidoImpressoCliente === 'function'
@@ -1304,6 +1461,7 @@ async function executarImpressaoEscutadora({
   prefixoPedidoId = 'BAL',
   pedidoExtraidoPronto = null,
   correcaoDePedidoId = null,
+  pularAutoResumo = false,
 }) {
   if (!impressaoTermicaService || typeof impressaoTermicaService.enfileirarImpressaoPedido !== 'function') {
     return false;
@@ -1501,6 +1659,7 @@ async function executarImpressaoEscutadora({
       `🖨️ *Comanda #${pedidoId} enviada para a impressora do Caixa 1!* (${itensFinais.length} ${itensFinais.length === 1 ? 'item' : 'itens'})`
     );
   } else if (
+    !pularAutoResumo &&
     normalizado?.fromMe &&
     !payloadExplicito &&
     !pedidoExtraidoPronto?.editadoPorJussara &&
@@ -1764,6 +1923,15 @@ async function tratarComandoOperacional(texto, destinoEnvio, normalizado = null,
   ) {
     const payloadManual = String(texto).replace(/^#(etiqueta|imprimir|comanda)\s*/i, '').trim();
     try {
+      if (!payloadManual && !normalizado?.isChatPropriaLoja) {
+        return await executarImpressaoComResumoEJanela({
+          chaveAlvo: chaveCanonica,
+          telAlvo: telefoneReal || chaveCanonica,
+          destinoEnvio,
+          normalizado,
+          prefixoPedidoId: 'BAL',
+        });
+      }
       return await executarImpressaoEscutadora({
         chaveAlvo: chaveCanonica,
         telAlvo: telefoneReal || chaveCanonica,
@@ -1950,26 +2118,17 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       // Quando pausado globalmente, permite apenas escuta/edição/gatilho de teste fromMe em chat do testador
       if (normalizado.fromMe && isTestador && !normalizado.isChatPropriaLoja) {
         if (normalizado.isSticker && await ehFigurinhaPedidoConfirmadoWebhook(normalizado)) {
-          const previaTeste = await obterPreviaResumoPendenteUnificada(chaveCanonica, normalizado?.sessionKey);
-          const acaoTeste = decidirAcaoFigurinhaConfirmacao({
-            temPreviaPendente: Boolean(previaTeste && Array.isArray(previaTeste.itens) && previaTeste.itens.length > 0),
-          });
-          const chaveStkTeste = `sticker_${acaoTeste}:${chaveCanonica}`;
+          const chaveStkTeste = `sticker_janela:${chaveCanonica}`;
           const ultStkTeste = cacheImpressoesHumanas.get(chaveStkTeste) || 0;
           if (Date.now() - ultStkTeste > 4000) {
             cacheImpressoesHumanas.set(chaveStkTeste, Date.now());
-            if (acaoTeste === 'RESUMO') {
-              await executarComandoResumo('#resumo', destinoEnvio, normalizado, chaveCanonica, telefoneReal)
-                .catch((e) => console.error('[app] Erro resumo via figurinha (teste):', e.message));
-            } else {
-              await executarImpressaoEscutadora({
-                chaveAlvo: chaveCanonica,
-                telAlvo: telefoneReal || chaveCanonica,
-                destinoEnvio,
-                normalizado,
-                prefixoPedidoId: 'BAL',
-              }).catch((e) => console.error('[app] Erro no gatilho figurinha (teste):', e.message));
-            }
+            await executarImpressaoComResumoEJanela({
+              chaveAlvo: chaveCanonica,
+              telAlvo: telefoneReal || chaveCanonica,
+              destinoEnvio,
+              normalizado,
+              prefixoPedidoId: 'BAL',
+            }).catch((e) => console.error('[app] Erro no gatilho figurinha (teste):', e.message));
           }
           return;
         }
@@ -2062,28 +2221,18 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
       }
 
       if (normalizado.isSticker && await ehFigurinhaPedidoConfirmadoWebhook(normalizado)) {
-        const previaAtual = await obterPreviaResumoPendenteUnificada(chaveCanonica, normalizado?.sessionKey);
-        const acaoStk = decidirAcaoFigurinhaConfirmacao({
-          temPreviaPendente: Boolean(previaAtual && Array.isArray(previaAtual.itens) && previaAtual.itens.length > 0),
-        });
-        const chaveSticker = `sticker_${acaoStk}:${chaveCanonica}`;
+        const chaveSticker = `sticker_janela:${chaveCanonica}`;
         const ultimoStk = cacheImpressoesHumanas.get(chaveSticker) || 0;
         if (Date.now() - ultimoStk > 4000) {
           cacheImpressoesHumanas.set(chaveSticker, Date.now());
-          if (acaoStk === 'RESUMO') {
-            console.log(`[app] 📋 1a figurinha "Pedido Confirmado" (fromMe) para ${chaveCanonica}: gerando resumo obrigatorio para conferencia...`);
-            await executarComandoResumo('#resumo', destinoEnvio, normalizado, chaveCanonica, telefoneReal)
-              .catch((eRes) => console.error('[app] Erro ao gerar resumo via figurinha:', eRes.message));
-          } else {
-            console.log(`[app] 🖨️ 2a figurinha "Pedido Confirmado" (fromMe) apos resumo para ${chaveCanonica}. Imprimindo comanda...`);
-            await executarImpressaoEscutadora({
-              chaveAlvo: chaveCanonica,
-              telAlvo: telefoneReal || chaveCanonica,
-              destinoEnvio,
-              normalizado,
-              prefixoPedidoId: 'BAL',
-            }).catch((eImp) => console.error('[app] Erro ao enfileirar via figurinha:', eImp.message));
-          }
+          console.log(`[app] ⏳ Figurinha "Pedido Confirmado" (fromMe) para ${chaveCanonica}: subindo resumo e aguardando 10s para imprimir...`);
+          await executarImpressaoComResumoEJanela({
+            chaveAlvo: chaveCanonica,
+            telAlvo: telefoneReal || chaveCanonica,
+            destinoEnvio,
+            normalizado,
+            prefixoPedidoId: 'BAL',
+          }).catch((eImp) => console.error('[app] Erro ao enfileirar via figurinha:', eImp.message));
         }
         return;
       }

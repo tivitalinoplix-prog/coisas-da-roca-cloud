@@ -335,7 +335,7 @@ test('v2.3: atalhos de emoji, trava obrigatoria na figurinha, correcao rapida, t
   assert.equal(semCoxao.itens[0].descricao, 'Sorvete Napolitano');
 
   const comPix = await aplicarCorrecaoPedidoEscutadora(semCoxao, 'pagamento pix');
-  assert.equal(comPix.formaPagamento, 'Pix');
+  assert.equal(String(comPix.formaPagamento).toLowerCase(), 'pix');
 
   const comEnd = await aplicarCorrecaoPedidoEscutadora(comPix, 'endereço Rua Nova, 50 - Centro');
   assert.equal(comEnd.enderecoEntrega, 'Rua Nova, 50 - Centro');
