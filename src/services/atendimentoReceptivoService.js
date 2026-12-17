@@ -7,6 +7,7 @@ const {
   classificarSetorItem,
   limparNomeItemTermica,
   limparEnderecoComanda,
+  formatarQuantidadeDestaque,
 } = require('./impressaoTermicaService');
 
 const NOME_LOJA = process.env.NOME_LOJA || 'Açougue e Mercearia Coisas da Roça';
@@ -345,10 +346,13 @@ async function chamarGroqLlamaFallback(systemInstruction, contents, generationEx
   const groqKey = String(process.env.GROQ_API_KEY || '').trim();
   if (!groqKey) return '';
 
+  const modelosDescontinuados = new Set(['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']);
+  const envGroq = String(process.env.GROQ_MODEL || '').trim();
   const modelosGroq = Array.from(new Set([
-    process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
-    'llama-3.3-70b-versatile',
-    'llama-3.1-8b-instant',
+    envGroq && !modelosDescontinuados.has(envGroq) ? envGroq : null,
+    'openai/gpt-oss-20b',
+    'openai/gpt-oss-120b',
+    'qwen/qwen3.8-27b',
   ].filter(Boolean)));
 
   const messages = [];
@@ -365,8 +369,7 @@ async function chamarGroqLlamaFallback(systemInstruction, contents, generationEx
   }
   if (!messages.length) return '';
 
-  let ultimoErroGroq = null;
-  for (const modelName of modelosGroq) {
+  const enviarRequisicaoGroq = async (modelName, usarJsonFormat) => {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
     try {
@@ -376,7 +379,7 @@ async function chamarGroqLlamaFallback(systemInstruction, contents, generationEx
         temperature: typeof generationExtra.temperature === 'number' ? generationExtra.temperature : 0.0,
         max_tokens: generationExtra.maxOutputTokens || 2048,
       };
-      if (generationExtra.responseMimeType === 'application/json') {
+      if (usarJsonFormat && generationExtra.responseMimeType === 'application/json') {
         body.response_format = { type: 'json_object' };
       }
 
@@ -389,20 +392,38 @@ async function chamarGroqLlamaFallback(systemInstruction, contents, generationEx
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
-
       if (!resp.ok) {
         const errBody = await resp.text().catch(() => '');
-        throw new Error(`HTTP ${resp.status} ${errBody.slice(0, 180)}`);
+        const err = new Error(`HTTP ${resp.status} ${errBody.slice(0, 180)}`);
+        err.status = resp.status;
+        throw err;
       }
       const data = await resp.json();
-      const texto = data?.choices?.[0]?.message?.content || '';
-      if (String(texto).trim()) {
+      const raw = String(data?.choices?.[0]?.message?.content || '').trim();
+      return raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+
+  let ultimoErroGroq = null;
+  for (const modelName of modelosGroq) {
+    try {
+      let texto = '';
+      try {
+        texto = await enviarRequisicaoGroq(modelName, true);
+      } catch (errJson) {
+        if (errJson?.status === 400 && generationExtra.responseMimeType === 'application/json') {
+          texto = await enviarRequisicaoGroq(modelName, false);
+        } else {
+          throw errJson;
+        }
+      }
+      if (texto) {
         console.log(`[atendimentoReceptivoService] Fallback Groq Cloud (${modelName}) respondeu com sucesso.`);
-        return String(texto).trim();
+        return texto;
       }
     } catch (err) {
-      clearTimeout(timeoutId);
       ultimoErroGroq = err;
       console.warn(`[atendimentoReceptivoService] Falha no fallback Groq (${modelName}): ${err.message}`);
     }
@@ -1060,21 +1081,39 @@ function sanitizarPedidoExtraido(raw = {}, fallbackMeta = {}) {
     .filter((it) => it && (it.descricao || it.nome || it.produto))
     .map((it) => {
       const descricao = limparNomeItemTermica(String(it.descricao || it.nome || it.produto || '').trim());
-      const valorPedidoReais = it.valorPedidoReais !== undefined && it.valorPedidoReais !== null && Number(it.valorPedidoReais) > 0
+      let valorPedidoReais = it.valorPedidoReais !== undefined && it.valorPedidoReais !== null && Number(it.valorPedidoReais) > 0
         ? Number(it.valorPedidoReais)
         : null;
-      const quantidade = valorPedidoReais
-        ? String(valorPedidoReais)
-        : (String(it.quantidade ?? '1').replace(',', '.').trim() || '1');
-      const unidade = valorPedidoReais ? 'R$' : normalizarUnidadeEtiqueta(it.unidade || '', descricao);
+      let precoInformado = it.precoInformado !== undefined && it.precoInformado !== null && Number(it.precoInformado) > 0
+        ? Number(it.precoInformado)
+        : null;
+      const ehMercearia = classificarSetorItem({ descricao, unidade: '' }) === 'MERCEARIA';
+
+      let rawQtd = String(it.quantidade ?? '1').replace(',', '.').trim() || '1';
+      let rawUn = String(it.unidade || '').trim();
+
+      if (valorPedidoReais && ehMercearia) {
+        if (!precoInformado) precoInformado = valorPedidoReais;
+        const qtdNum = Number(rawQtd);
+        if (!Number.isFinite(qtdNum) || Math.abs(qtdNum - valorPedidoReais) < 0.01) {
+          rawQtd = '1';
+        }
+        if (/^r\$$/i.test(rawUn)) {
+          rawUn = '';
+        }
+        valorPedidoReais = null;
+      }
+
+      const quantidade = valorPedidoReais ? String(valorPedidoReais) : rawQtd;
+      const unidade = valorPedidoReais ? 'R$' : normalizarUnidadeEtiqueta(rawUn, descricao);
       const preparo = String(it.preparo || it.observacao_corte || it.corte || '').trim();
       const itemLimpo = { descricao, quantidade, unidade, preparo };
       if (valorPedidoReais) itemLimpo.valorPedidoReais = valorPedidoReais;
       if (it.precoPorKg !== undefined && it.precoPorKg !== null && Number(it.precoPorKg) > 0) {
         itemLimpo.precoPorKg = Number(it.precoPorKg);
       }
-      if (it.precoInformado !== undefined && it.precoInformado !== null && Number(it.precoInformado) > 0) {
-        itemLimpo.precoInformado = Number(it.precoInformado);
+      if (precoInformado) {
+        itemLimpo.precoInformado = precoInformado;
       }
       return itemLimpo;
     });
@@ -1142,13 +1181,13 @@ async function extrairPedidoEstruturadoEscutadora(historicoOuTexto, opcoes = {})
 Sua única tarefa é ler ${isEtiquetaExplicita ? 'a instrução explícita enviada pela atendente para etiqueta' : 'a transcrição silenciosa entre cliente e balcão'} e extrair um JSON estrito do pedido combinado.
 
 REGRAS OBRIGATÓRIAS:
-1. Extraia SOMENTE itens, quantidades, unidades (KG, G, UN, PCT, FD, CX, LT, R$), detalhes de corte/preparo, endereço/retirada e forma de pagamento que foram REALMENTE pedidos/combinados pelo cliente.
+1. Extraia SOMENTE itens explicitamente pedidos pelo [Cliente] na conversa atual (quantidades, unidades KG, G, UN, PCT, FD, CX, LT, R$, detalhes de corte/preparo, endereço/retirada e forma de pagamento). NUNCA inclua itens mencionados apenas pelo [Balcão] (ofertas, promoções, sugestões recusadas ou referências a compras antigas de outros dias) e NUNCA invente ou adivinhe itens não ditos na conversa.
 2. NUNCA transforme tabelas ou respostas de cotação de preço/kg da atendente (ex: "Paleta 44,99 kg, Patinho 55,99 kg, Acém 44,99 kg") em itens pedidos! Se o cliente NÃO pediu aquele corte, descarte-o; se pediu, coloque o preço/kg citado apenas no campo "precoPorKg" (nunca cole o preço dentro de "descricao").
 3. NUNCA invente, deduza ou estime preços em R$! Deixe "precoPorKg": null e "precoInformado": null a menos que um preço tenha sido explicitamente dito no texto.
-4. Se o cliente pedir por valor em reais (ex: "me vê R$ 40 de patinho moído"), preencha "valorPedidoReais": 40, "quantidade": "40", "unidade": "R$".
+4. "valorPedidoReais" deve ser preenchido EXCLUSIVAMENTE quando o cliente pede carne/corte do açougue por valor em dinheiro (ex: "me vê R$ 40 de patinho moído", com "unidade": "R$"). Quando o balcão informa o preço unitário de um produto de mercearia/unidade (ex: "pote de sorvete R$ 29,99"), use "quantidade": "1", "unidade": "UN", "precoInformado": 29.99 e "valorPedidoReais": null.
 5. Coloque TODO detalhe de corte, moagem ou preparo (ex: "moído 2x", "bife fino", "picado para panela", "2 saquinhos de 500g", "sem gordura", "semi desnatado misturado") no campo "preparo".
 6. NUNCA copie frases conversacionais, pedidos de favor, links ou horários de entrega dentro de "descricao" — prazos como "entregar até 12h" vão para "observacoesGerais".
-7. Se houve troca, remoção ou correção ao longo da conversa, retorne apenas o estado final combinado.
+7. Se houve troca, remoção, correção ou frase restritiva ("vou querer somente...", "só um...", "apenas...") ao longo da conversa, retorne EXCLUSIVAMENTE o(s) item(ns) do estado final combinado e descarte qualquer produto citado anteriormente.
 8. Separe cada produto distinto em um item separado no array "itens".
 ${contextoPrevia}
 Responda APENAS com JSON válido (sem markdown):
@@ -1227,16 +1266,15 @@ function formatarResumoPedidoWhatsApp(pedido = {}, opcoes = {}) {
       const nome = limparNomeItemTermica(String(it.descricao || it.nome || 'Item').trim());
       const prep = String(it.preparo || it.observacao_corte || '').trim();
       const temPrep = Boolean(prep && !/^(padrao|padrão|normal|conferir)$/i.test(prep));
-      const valorReais = Number(it.valorPedidoReais || 0);
+      const setorItem = classificarSetorItem(it);
+      const valorReais = setorItem !== 'MERCEARIA' ? Number(it.valorPedidoReais || 0) : 0;
 
       if (valorReais > 0) {
         const valorFmt = valorReais.toFixed(2).replace('.', ',');
         const sufixoPrep = temPrep ? ` _(${prep} • pedido por valor)_` : ' _(pedido por valor)_';
         linhas.push(`${numBadge} *R$ ${valorFmt} — ${nome}*${sufixoPrep}`);
       } else {
-        const qtd = String(it.quantidade || '1').trim().replace('.', ',');
-        const un = String(it.unidade || '').trim().toUpperCase();
-        const qtdDisplay = un && !qtd.toUpperCase().includes(un) ? `${qtd} ${un}` : qtd;
+        const qtdDisplay = formatarQuantidadeDestaque(it);
         const prepTxt = temPrep ? ` _(${prep})_` : '';
         const precoTxt = Number(it.precoInformado) > 0 && !(Number(it.precoPorKg) > 0)
           ? ` — *R$ ${Number(it.precoInformado).toFixed(2).replace('.', ',')}*`
@@ -1395,6 +1433,7 @@ module.exports = {
   extrairMetadadosResposta,
   processarMensagemReceptiva,
   parsearTextoEtiquetaDeterministico,
+  sanitizarPedidoExtraido,
   extrairPedidoEstruturadoEscutadora,
   formatarResumoPedidoWhatsApp,
   isConfirmacaoNaturalCliente,

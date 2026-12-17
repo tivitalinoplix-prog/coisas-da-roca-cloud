@@ -13,22 +13,26 @@ const {
   classificarSetorItem,
   limparNomeItemTermica,
   formatarQuantidadeDestaque,
+  pagamentoValidoComanda,
+  filtrarObservacaoComanda,
   montarComandaEscPos,
 } = require('../src/services/impressaoTermicaService');
 
 const {
   parsearTextoEtiquetaDeterministico,
+  sanitizarPedidoExtraido,
   formatarResumoPedidoWhatsApp,
 } = require('../src/services/atendimentoReceptivoService');
 
 function decodificarLinhasPorTamanho(escpos) {
   const tokens = [];
   let size = 'NORMAL';
+  let bold = false;
   let i = 0;
   let atual = '';
 
   const flush = () => {
-    tokens.push({ size, line: atual });
+    tokens.push({ size, bold, line: atual });
     atual = '';
   };
 
@@ -36,8 +40,19 @@ function decodificarLinhasPorTamanho(escpos) {
     const ch = escpos[i];
     if (ch === '\x1B') {
       const next = escpos[i + 1];
-      if (next === '@' || next === 'E' || next === 'a' || next === 'B') {
-        i += next === 'B' ? 4 : next === '@' ? 2 : 3;
+      if (next === '@') {
+        size = 'NORMAL';
+        bold = false;
+        i += 2;
+        continue;
+      }
+      if (next === 'E') {
+        bold = escpos.charCodeAt(i + 2) === 1;
+        i += 3;
+        continue;
+      }
+      if (next === 'a' || next === 'B') {
+        i += next === 'B' ? 4 : 3;
         continue;
       }
       i += 2;
@@ -145,7 +160,7 @@ test('pedido por valor em reais: parser e ESC/POS destacam R$ sem parecer peso',
   const linhaGigante = linhas.find((l) => l.size === 'DOUBLE_BOTH' && l.line.includes('R$ 40,00'));
   assert.ok(linhaGigante, 'Deveria imprimir R$ 40,00 em DOUBLE_BOTH');
   assert.ok(linhas.some((l) => l.line.includes('(PEDIDO POR VALOR)')));
-  assert.ok(linhas.some((l) => l.line.includes('FINAL: R$')));
+  assert.ok(!linhas.some((l) => l.line.includes('FINAL: R$')));
 });
 
 test('hierarquia ESC/POS, remocao de [CONFIRMAR END.], setores e limites de 21/42 colunas', () => {
@@ -178,8 +193,12 @@ test('hierarquia ESC/POS, remocao de [CONFIRMAR END.], setores e limites de 21/4
   assert.ok(textoPlano.includes('>>> ACOUGUE (3 ITENS) <<<'));
   assert.ok(textoPlano.includes('>>> MERCEARIA / FRIOS (2 ITENS) <<<'));
   assert.ok(textoPlano.includes('PRECO: R$ 55,99/kg'));
-  assert.ok(textoPlano.includes('FINAL: R$ ________'));
-  assert.ok(textoPlano.includes('RESUMO: 5 ITENS (3 ACOUGUE | 2 MERCEARIA)'));
+  assert.ok(!textoPlano.includes('PESO:'));
+  assert.ok(!textoPlano.includes('FINAL: R$'));
+  assert.ok(!textoPlano.includes('RESUMO:'));
+  assert.ok(!textoPlano.includes('TOTAL BALANCA/CAIXA'));
+  assert.ok(textoPlano.includes('ANOTACOES:'));
+  assert.ok(textoPlano.includes('CONFERIDO POR:'));
 
   const idxObs = textoPlano.indexOf('!! OBS :');
   const idxAcougue = textoPlano.indexOf('>>> ACOUGUE');
@@ -190,6 +209,101 @@ test('hierarquia ESC/POS, remocao de [CONFIRMAR END.], setores e limites de 21/4
     const limite = size === 'DOUBLE_BOTH' || size === 'DOUBLE_WIDTH' ? 21 : 42;
     assert.ok(line.length <= limite, `Linha excedeu ${limite} cols (${size}): "${line}" (${line.length})`);
   }
+
+  // Valida negrito em linhas compactas e rodape grande em DOUBLE_HEIGHT + bold
+  const linhaData = linhas.find((l) => l.line.startsWith('DATA: '));
+  const linhaItemHdr = linhas.find((l) => l.line.includes('[ITEM 01/05]'));
+  const linhaPreco = linhas.find((l) => l.line.includes('PRECO: R$ 55,99/kg'));
+  const linhaAnot = linhas.find((l) => l.line === 'ANOTACOES:');
+  const linhaConf = linhas.find((l) => l.line.startsWith('CONFERIDO POR:'));
+  assert.ok(linhaData?.bold, 'DATA deve estar em negrito');
+  assert.ok(linhaItemHdr?.bold, '[ITEM] deve estar em negrito');
+  assert.ok(linhaPreco?.bold, 'PRECO deve estar em negrito');
+  assert.equal(linhaAnot?.size, 'DOUBLE_HEIGHT');
+  assert.ok(linhaAnot?.bold, 'ANOTACOES deve estar em negrito');
+  assert.equal(linhaConf?.size, 'DOUBLE_HEIGHT');
+  assert.ok(linhaConf?.bold, 'CONFERIDO POR deve estar em negrito');
+});
+
+test('v2.2: gramas (<1kg), PGTO omitido quando vazio/balcao, OBS redundante filtrada e AGENDADO', () => {
+  assert.equal(formatarQuantidadeDestaque({ quantidade: '0.800', unidade: 'KG' }), '800 G');
+  assert.equal(formatarQuantidadeDestaque({ quantidade: '0.5', unidade: 'KG' }), '500 G');
+  assert.equal(formatarQuantidadeDestaque({ quantidade: '1.500', unidade: 'KG' }), '1,5 KG');
+  assert.equal(formatarQuantidadeDestaque({ quantidade: '1.000', unidade: 'KG' }), '1 KG');
+
+  assert.equal(pagamentoValidoComanda('Confirmado no Balcao'), '');
+  assert.equal(pagamentoValidoComanda('A confirmar'), '');
+  assert.equal(pagamentoValidoComanda('Pix'), 'Pix');
+
+  assert.deepEqual(filtrarObservacaoComanda('Cliente pediu para entregar. Sem observacoes.'), { texto: '', agendado: false });
+  assert.deepEqual(filtrarObservacaoComanda('Entregar amanha cedo; deixar na portaria'), { texto: 'Entregar amanha cedo; deixar na portaria', agendado: true });
+
+  const escpos = montarComandaEscPos({
+    pedidoId: 'BAL-1608',
+    clienteNome: 'Dra Camila Esteves',
+    enderecoEntrega: 'Rua Marechal Deodoro, 273 ap 106',
+    formaPagamento: 'Confirmado no Balcao',
+    observacoesGerais: 'Cliente pediu para entregar',
+    itens: [
+      { descricao: 'Maminha', quantidade: '0.800', unidade: 'KG', preparo: 'cortadinha em lisca' },
+    ],
+  });
+  const textoPlano = escpos.replace(/[\x00-\x09\x0B-\x1F\x7F]/g, '');
+  assert.ok(!textoPlano.includes('PGTO'));
+  assert.ok(!textoPlano.includes('!! OBS'));
+  assert.ok(textoPlano.includes('800 G MAMINHA'));
+
+  const escposAg = montarComandaEscPos({
+    pedidoId: 'BAL-9999',
+    clienteNome: 'Cliente Agenda',
+    enderecoEntrega: 'Centro',
+    formaPagamento: 'Pix',
+    observacoesGerais: 'Entregar para amanha 9h',
+    itens: [{ descricao: 'Patinho', quantidade: '1.500', unidade: 'KG' }],
+  });
+  const textoAg = escposAg.replace(/[\x00-\x09\x0B-\x1F\x7F]/g, '');
+  assert.ok(textoAg.includes('PGTO   : Pix'));
+  assert.ok(textoAg.includes('!! AGENDADO: Entregar para amanha 9h'));
+  assert.ok(textoAg.includes('1,5 KG PATINHO'));
+});
+
+test('caso Kamylla (#BAL-6404): sorvete com preco unitario fica 1 UN em MERCEARIA e nao vai para ACOUGUE', () => {
+  assert.equal(classificarSetorItem({ descricao: 'Sorvete Napolitano', unidade: 'R$', valorPedidoReais: 29.99 }), 'MERCEARIA');
+
+  const sanitizado = sanitizarPedidoExtraido({
+    clienteNome: 'Kamylla',
+    enderecoEntrega: 'Av Rui Barbosa 264, Ap 504',
+    formaPagamento: 'Confirmado no Balcao',
+    itens: [
+      {
+        descricao: 'Sorvete Napolitano',
+        quantidade: '29.99',
+        unidade: 'R$',
+        preparo: 'pote grande, marca Nutribon',
+        precoInformado: 29.99,
+        valorPedidoReais: 29.99,
+      },
+    ],
+  });
+
+  assert.equal(sanitizado.itens.length, 1);
+  assert.equal(sanitizado.itens[0].quantidade, '1');
+  assert.equal(sanitizado.itens[0].unidade, 'UN');
+  assert.equal(sanitizado.itens[0].valorPedidoReais, undefined);
+  assert.equal(sanitizado.itens[0].precoInformado, 29.99);
+
+  const escpos = montarComandaEscPos({
+    pedidoId: 'BAL-6404',
+    ...sanitizado,
+  });
+  const linhas = decodificarLinhasPorTamanho(escpos);
+  const textoDecodificado = linhas.map((l) => l.line).join('\n');
+  const textoCorrido = linhas.map((l) => l.line).join(' ').replace(/\s+/g, ' ');
+  assert.ok(!textoDecodificado.includes('>>> ACOUGUE'));
+  assert.ok(textoDecodificado.includes('>>> MERCEARIA / FRIOS (1 ITEM) <<<'));
+  assert.ok(textoCorrido.includes('1 UN SORVETE NAPOLITANO'));
+  assert.ok(textoDecodificado.includes('PRECO: R$ 29,99'));
+  assert.ok(!textoDecodificado.includes('(PEDIDO POR VALOR)'));
 });
 
 test('bloqueia links e conversas tecnicas de virarem itens (#BAL-1925)', () => {

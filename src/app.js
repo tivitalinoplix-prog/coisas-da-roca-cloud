@@ -902,15 +902,19 @@ function filtrarHistoricoPedidoAtual(historico = [], ultimoPedidoImpressoEm = 0)
   if (!Array.isArray(historico) || historico.length === 0) return [];
   const agora = Date.now();
   const DOZE_HORAS_MS = 12 * 60 * 60 * 1000;
-  const JANELA_EDICAO_POS_IMPRESSAO_MS = 30 * 60 * 1000; // 30 min p/ correções rápidas
+  const JANELA_EDICAO_POS_IMPRESSAO_MS = 10 * 60 * 1000; // 10 min p/ correções rápidas
+  const hojeBRT = new Date(agora).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 
-  // 1. Descarta mensagens antigas (> 12h) para nunca puxar pedido do dia anterior
+  // 1. Descarta mensagens antigas (> 12h ou de dia civil BRT anterior) para nunca puxar pedido de outro dia
   let recentes = historico.filter((t) => {
     const ts = Number(t?.timestamp || 0);
-    return !ts || (agora - ts <= DOZE_HORAS_MS);
+    if (!ts) return true;
+    if (agora - ts > DOZE_HORAS_MS) return false;
+    const diaTurnoBRT = new Date(ts).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    return diaTurnoBRT === hojeBRT;
   });
 
-  // 2. Se já houve pedido impresso há mais de 30 minutos e o cliente voltou a conversar, isola apenas a conversa nova
+  // 2. Se já houve pedido impresso há mais de 10 minutos e o cliente voltou a conversar, isola apenas a conversa nova
   const tsImp = Number(ultimoPedidoImpressoEm || 0);
   if (tsImp > 0 && (agora - tsImp > JANELA_EDICAO_POS_IMPRESSAO_MS)) {
     const posImpressao = recentes.filter((t) => Number(t?.timestamp || 0) > tsImp);
@@ -959,6 +963,7 @@ async function buscarHistoricoParaEscutadora(chaveAlvo, chaveLidFallback = null)
          FROM conversas
          WHERE (cliente_telefone = $1 OR cliente_telefone = $2 OR cliente_telefone = $3)
            AND criado_em >= NOW() - INTERVAL '12 hours'
+           AND criado_em >= (date_trunc('day', NOW() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')
          ORDER BY criado_em ASC
          LIMIT 20`,
         [String(chaveAlvo), cleanDigits || String(chaveAlvo), String(chaveLidFallback || chaveAlvo)]

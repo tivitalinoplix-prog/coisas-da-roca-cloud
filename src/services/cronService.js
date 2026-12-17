@@ -12,6 +12,13 @@ const LIMITE_OFFLINE_IMPRESSORA_MIN = Math.max(10, parseInt(process.env.LIMITE_O
 const COOLDOWN_ALERTA_IMPRESSORA_MIN = 60;
 
 async function verificarSaudeImpressoraProativa() {
+  if (typeof redisService?.obterPausaGlobal === 'function') {
+    const pausado = await redisService.obterPausaGlobal().catch(() => false);
+    if (pausado) {
+      return { checado: false, motivo: 'AUTOMACAO_PAUSADA' };
+    }
+  }
+
   if (
     typeof redisService?.obterHeartbeatImpressao !== 'function' ||
     typeof whatsappAdapter?.enviarTextoUniversal !== 'function'

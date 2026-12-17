@@ -133,7 +133,7 @@ function classificarSetorItem(item = {}) {
   const nome = sanitizarParaTermica(limparNomeItemTermica(item.descricao || item.nome || '')).toLowerCase();
   const un = sanitizarParaTermica(item.unidade || '').toLowerCase();
 
-  if (/\b(agua|galao|20l|sal\s+grosso|parrilla|refrigerante|coca|guarana|cerveja|heineken|carvao|arroz|feijao|azeite|oleo|macarrao|farinha|acucar|cafe|leite|queijo|requeijao|manteiga|margarina|doce|biscoito|bolacha|pao\s+de\s+alho|pao|batata|tomate|cebola|alho|limao|verdura|legume|molho|extrato|milho|ervilha|maionese|ketchup|mostarda|vinagre|temper|suco|achocolatado|iogurte|ovos?|ovo|caixa|fardo|refriger)\b/i.test(nome)) {
+  if (/\b(agua|galao|20l|sal\s+grosso|parrilla|refrigerante|coca|guarana|cerveja|heineken|carvao|arroz|feijao|azeite|oleo|macarrao|farinha|acucar|cafe|leite|queijo|requeijao|manteiga|margarina|doce|biscoito|bolacha|pao\s+de\s+alho|pao|batata|tomate|cebola|alho|limao|verdura|legume|molho|extrato|milho|ervilha|maionese|ketchup|mostarda|vinagre|temper|suco|achocolatado|iogurte|ovos?|ovo|caixa|fardo|refriger|sorvete|picole|acai|gelo|sobremesa|pudim|bolo|torta|nutribon|kibon|pote)\b/i.test(nome)) {
     return 'MERCEARIA';
   }
   if (/\b(patinho|alcatra|contra|file|picanha|cha|acem|paleta|fraldinha|costela|maminha|musculo|lagarto|cupim|bife|carne|frango|coxa|sobrecoxa|coxinha|asa|tulipa|peito|linguica|pernil|lombo|bisteca|bacon|coracao|figado|mocoto|rabada|bovino|suino|porco|moid[ao]|espeto|churrasco|hamburguer|salsicha|calabresa|paio|toucinho|torresmo|ossobuco|miolo)\b/i.test(nome)) {
@@ -151,11 +151,11 @@ function classificarSetorItem(item = {}) {
 function isItemPesavelKg(item = {}) {
   const nome = sanitizarParaTermica(limparNomeItemTermica(item.descricao || item.nome || '')).toLowerCase();
   const un = String(item.unidade || item.quantidade || '').toLowerCase();
-  if (Number(item.valorPedidoReais) > 0) return true;
   if (classificarSetorItem(item) === 'MERCEARIA') {
     return false;
   }
-  if (/\b(agua|galao|20l|sal\s+grosso|parrilla|refrigerante|coca|guarana|cerveja|heineken|carvao|arroz|feijao|azeite|oleo|macarrao|farinha|acucar|cafe|leite|queijo|biscoito|pao\s+de\s+alho|batata|tomate)\b/i.test(nome)) {
+  if (Number(item.valorPedidoReais) > 0) return true;
+  if (/\b(agua|galao|20l|sal\s+grosso|parrilla|refrigerante|coca|guarana|cerveja|heineken|carvao|arroz|feijao|azeite|oleo|macarrao|farinha|acucar|cafe|leite|queijo|biscoito|pao\s+de\s+alho|batata|tomate|sorvete|picole|acai|gelo)\b/i.test(nome)) {
     return false;
   }
   if (/\b(un|und|unid|pct|pacote|cx|caixa|lt|litro|garrafa|lata|fardo)\b/i.test(un) && !/\b(kg|quilo|kilo|g|gr|gramas)\b/i.test(un)) {
@@ -165,16 +165,69 @@ function isItemPesavelKg(item = {}) {
 }
 
 function formatarQuantidadeDestaque(item = {}) {
+  const setor = classificarSetorItem(item);
   const valorReais = Number(item.valorPedidoReais || 0);
-  if (valorReais > 0) {
+  if (valorReais > 0 && setor !== 'MERCEARIA') {
     return `R$ ${valorReais.toFixed(2).replace('.', ',')}`;
   }
-  const qtdRaw = String(item.quantidade || '1').trim().replace('.', ',');
-  const un = sanitizarParaTermica(item.unidade || '').toUpperCase();
+  const qtdStr = String(item.quantidade || '1').trim();
+  let un = sanitizarParaTermica(item.unidade || '').toUpperCase();
+  if (un === 'R$' && setor === 'MERCEARIA') {
+    const numCheck = parseFloat(qtdStr.replace(',', '.'));
+    if (!Number.isFinite(numCheck) || (valorReais > 0 && Math.abs(numCheck - valorReais) < 0.01)) {
+      return '1 UN';
+    }
+    un = 'UN';
+  }
+  const numVal = parseFloat(qtdStr.replace(',', '.'));
+  if (un === 'KG' && Number.isFinite(numVal) && numVal > 0) {
+    if (numVal < 1) {
+      return `${Math.round(numVal * 1000)} G`;
+    }
+    const limpoNum = parseFloat(numVal.toFixed(3)).toString().replace('.', ',');
+    return `${limpoNum} KG`;
+  }
+  const qtdRaw = qtdStr.replace('.', ',');
   if (un && !qtdRaw.toUpperCase().includes(un)) {
     return `${qtdRaw} ${un}`.trim();
   }
   return sanitizarParaTermica(qtdRaw) || '1 UN';
+}
+
+function pagamentoValidoComanda(formaPagamento = '') {
+  const pgto = sanitizarParaTermica(formaPagamento);
+  if (!pgto) return '';
+  if (/^(a\s+confirmar|a\s+combinar|confirmado\s+no\s+balc[aã]o|balc[aã]o|nao\s+informado|n\/a|-)$/i.test(pgto)) {
+    return '';
+  }
+  return pgto;
+}
+
+function filtrarObservacaoComanda(obs = '') {
+  const bruto = String(obs || '').trim();
+  if (!bruto) return { texto: '', agendado: false };
+
+  const partes = bruto
+    .split(/[;\n]+|\.(?=\s+[A-Za-zÀ-ÿ]|$)/)
+    .map((p) => sanitizarParaTermica(p))
+    .filter(Boolean)
+    .filter((p) => {
+      const lower = p.toLowerCase();
+      if (/^(cliente\s+)?pediu\s+para\s+entregar$/i.test(lower)) return false;
+      if (/^entrega\s+solicitada$/i.test(lower)) return false;
+      if (/^entregar\s+no\s+endere[cç]o$/i.test(lower)) return false;
+      if (/^sem\s+observa[cç][oõ]es$/i.test(lower)) return false;
+      if (/^confirmado\s+no\s+balc[aã]o$/i.test(lower)) return false;
+      if (/^transcrito\s+via\s+groq\s+whisper$/i.test(lower)) return false;
+      if (/^audio\s+de\s+atendimento/i.test(lower)) return false;
+      if (/^(nenhuma|nao\s+ha|n\/a|-)$/i.test(lower)) return false;
+      return true;
+    });
+
+  const texto = partes.join('; ').trim();
+  if (!texto) return { texto: '', agendado: false };
+  const agendado = /\b(amanh[aã]|outro\s+dia|pr[oó]ximo\s+dia|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo|agendad[oa]|para\s+dia\s+\d{1,2}|\d{1,2}\/\d{1,2})\b/i.test(texto);
+  return { texto, agendado };
 }
 
 function formatarTelefoneContato(telStr = '') {
@@ -242,38 +295,42 @@ function montarComandaEscPos(pedido) {
     else itensMercearia.push(it);
   });
   const totalItens = itensBrutos.length;
-  const temItemPesavel = itensAcougue.length > 0 || itensBrutos.some((i) => isItemPesavelKg(i));
 
   escpos += COMANDOS.INIT;
 
   // =========================================================================
   // VIA UNICA: ACOUGUE / MERCEARIA / BALCAO (42 COLUNAS NATIVAS BEMATECH)
   // =========================================================================
-  appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
+  appendTexto(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
   appendTexto('COISAS DA ROCA - COMANDA WHATSAPP', 'CENTER', true, 'DOUBLE_HEIGHT');
-  appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
+  appendTexto(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
   appendTexto(`PEDIDO : #${pedido.pedidoId}`, 'LEFT', true, 'DOUBLE_HEIGHT');
   if (contatoExibicao) {
-    appendTexto(formatarLinhaDupla(`DATA: ${dataCurta}`, `FONE: ${contatoExibicao}`, LARGURA_TERMICA), 'LEFT', false, 'NORMAL', true);
+    appendTexto(formatarLinhaDupla(`DATA: ${dataCurta}`, `FONE: ${contatoExibicao}`, LARGURA_TERMICA), 'LEFT', true, 'NORMAL', true);
   } else {
-    appendTexto(`DATA: ${dataCurta}`, 'LEFT', false, 'NORMAL');
+    appendTexto(`DATA: ${dataCurta}`, 'LEFT', true, 'NORMAL');
   }
   appendQuebrado(`CLIENTE: ${pedido.clienteNome || 'Cliente Balcao'}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
-  appendQuebrado(`PGTO   : ${pedido.formaPagamento || 'A combinar'}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
+  const pgtoValido = pagamentoValidoComanda(pedido.formaPagamento);
+  if (pgtoValido) {
+    appendQuebrado(`PGTO   : ${pgtoValido}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
+  }
   appendQuebrado(`ENTREGA: ${enderecoLimpo}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
 
-  if (pedido.observacoesGerais) {
-    appendTexto(LINHA_SIMPLES_SEP, 'CENTER', false, 'NORMAL');
-    appendQuebrado(`!! OBS : ${pedido.observacoesGerais}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
+  const obsInfo = filtrarObservacaoComanda(pedido.observacoesGerais);
+  if (obsInfo.texto) {
+    appendTexto(LINHA_SIMPLES_SEP, 'CENTER', true, 'NORMAL');
+    const rotuloObs = obsInfo.agendado ? '!! AGENDADO: ' : '!! OBS : ';
+    appendQuebrado(`${rotuloObs}${obsInfo.texto}`, 'LEFT', true, 'DOUBLE_HEIGHT', '         ');
   }
 
   let contadorGlobal = 0;
   const renderizarBlocoSetor = (tituloSetor, lista) => {
     if (!lista.length) return;
     const rotuloQtd = lista.length === 1 ? '1 ITEM' : `${lista.length} ITENS`;
-    appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
+    appendTexto(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
     appendTexto(`>>> ${tituloSetor} (${rotuloQtd}) <<<`, 'LEFT', true, 'DOUBLE_HEIGHT');
-    appendTexto(LINHA_SIMPLES_SEP, 'CENTER', false, 'NORMAL');
+    appendTexto(LINHA_SIMPLES_SEP, 'CENTER', true, 'NORMAL');
 
     lista.forEach((item, idxLocal) => {
       if (idxLocal > 0) {
@@ -282,7 +339,7 @@ function montarComandaEscPos(pedido) {
       contadorGlobal += 1;
       const numStr = String(contadorGlobal).padStart(2, '0');
       const totStr = String(totalItens).padStart(2, '0');
-      appendTexto(formatarLinhaDupla(`[ITEM ${numStr}/${totStr}]`, '[ ] SEPARADO', LARGURA_TERMICA), 'LEFT', false, 'NORMAL', true);
+      appendTexto(formatarLinhaDupla(`[ITEM ${numStr}/${totStr}]`, '[ ] SEPARADO', LARGURA_TERMICA), 'LEFT', true, 'NORMAL', true);
 
       const qtdDestaque = formatarQuantidadeDestaque(item);
       const nomeLimpo = sanitizarParaTermica(limparNomeItemTermica(item.descricao || item.nome || 'Item')).toUpperCase();
@@ -294,7 +351,7 @@ function montarComandaEscPos(pedido) {
       const prepLimpo = prepBruto && !/^(padrao|padrão|conferir|normal)$/i.test(prepBruto)
         ? sanitizarParaTermica(prepBruto).toUpperCase()
         : '';
-      const ehPedidoValor = Number(item.valorPedidoReais || 0) > 0;
+      const ehPedidoValor = Number(item.valorPedidoReais || 0) > 0 && setor !== 'MERCEARIA';
       const textoSub = ehPedidoValor
         ? (prepLimpo && !prepLimpo.includes('PEDIDO POR VALOR') ? `${prepLimpo} (PEDIDO POR VALOR)` : (prepLimpo || 'PEDIDO POR VALOR'))
         : prepLimpo;
@@ -307,13 +364,9 @@ function montarComandaEscPos(pedido) {
       const precoKg = Number(item.precoPorKg || 0);
       const precoUnit = Number(item.precoInformado || 0);
       if (precoKg > 0) {
-        appendTexto(`PRECO: R$ ${precoKg.toFixed(2).replace('.', ',')}/kg`, 'LEFT', false, 'NORMAL');
+        appendTexto(`PRECO: R$ ${precoKg.toFixed(2).replace('.', ',')}/kg`, 'LEFT', true, 'NORMAL');
       } else if (precoUnit > 0 && !ehPedidoValor) {
-        appendTexto(`PRECO: R$ ${precoUnit.toFixed(2).replace('.', ',')}`, 'LEFT', false, 'NORMAL');
-      }
-
-      if (pesavel) {
-        appendTexto('PESO: ________ kg   FINAL: R$ ________', 'LEFT', false, 'NORMAL');
+        appendTexto(`PRECO: R$ ${precoUnit.toFixed(2).replace('.', ',')}`, 'LEFT', true, 'NORMAL');
       }
     });
   };
@@ -321,18 +374,12 @@ function montarComandaEscPos(pedido) {
   renderizarBlocoSetor('ACOUGUE', itensAcougue);
   renderizarBlocoSetor('MERCEARIA / FRIOS', itensMercearia);
 
-  appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
-  const partesResumo = [];
-  if (itensAcougue.length > 0) partesResumo.push(`${itensAcougue.length} ACOUGUE`);
-  if (itensMercearia.length > 0) partesResumo.push(`${itensMercearia.length} MERCEARIA`);
-  const detResumo = partesResumo.length > 0 ? ` (${partesResumo.join(' | ')})` : '';
-  const rotuloTotal = totalItens === 1 ? '1 ITEM' : `${totalItens} ITENS`;
-  appendTexto(`RESUMO: ${rotuloTotal}${detResumo}`, 'LEFT', true, 'NORMAL');
-  if (temItemPesavel) {
-    appendTexto('TOTAL BALANCA/CAIXA: R$ _________________', 'LEFT', true, 'NORMAL');
-  }
-  appendTexto('CONFERIDO POR: __________________________', 'LEFT', false, 'NORMAL');
-  appendTexto(LINHA_DUPLA_SEP, 'CENTER', false, 'NORMAL');
+  appendTexto(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
+  appendTexto('ANOTACOES:', 'LEFT', true, 'DOUBLE_HEIGHT');
+  appendTexto('_'.repeat(LARGURA_TERMICA), 'LEFT', true, 'DOUBLE_HEIGHT');
+  appendTexto('_'.repeat(LARGURA_TERMICA), 'LEFT', true, 'DOUBLE_HEIGHT');
+  appendTexto('CONFERIDO POR: ' + '_'.repeat(LARGURA_TERMICA - 15), 'LEFT', true, 'DOUBLE_HEIGHT');
+  appendTexto(LINHA_DUPLA_SEP, 'CENTER', true, 'NORMAL');
 
   // Avanço seguro de 4 linhas para a guilhotina não cortar o rodapé
   escpos += '\n\n\n\n';
@@ -462,6 +509,8 @@ module.exports = {
   limparEnderecoComanda,
   limparNomeItemTermica,
   formatarQuantidadeDestaque,
+  pagamentoValidoComanda,
+  filtrarObservacaoComanda,
   sanitizarParaTermica,
   montarComandaEscPos,
   montarFitaFechamentoEscPos,
