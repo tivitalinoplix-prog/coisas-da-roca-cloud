@@ -1263,4 +1263,7 @@ module.exports = {
   salvarHashFigurinhaConfirmacao,
   isHashFigurinhaConfirmacao,
   isNumeroTestador,
+  salvarJsonComTtl,
+  obterJsonComTtl,
+  removerChaveJson,
 };

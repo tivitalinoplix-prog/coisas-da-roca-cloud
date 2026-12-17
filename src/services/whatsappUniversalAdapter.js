@@ -945,6 +945,72 @@ function extrairTextoDePayload(msgContent = {}, reqBody = {}, imageObj = null, d
   ).trim();
 }
 
+function extrairSelecaoInterativa(msgContent = {}, reqBody = {}) {
+  const flatId =
+    reqBody?.selectedButtonId ||
+    reqBody?.buttonId ||
+    reqBody?.selectedRowId ||
+    reqBody?.rowId ||
+    reqBody?.button?.id ||
+    reqBody?.listResponse?.rowId ||
+    reqBody?.listResponse?.id ||
+    reqBody?.response?.selectedButtonId ||
+    reqBody?.response?.selectedRowId ||
+    null;
+
+  if (flatId) {
+    const flatText =
+      reqBody?.selectedDisplayText ||
+      reqBody?.buttonText ||
+      reqBody?.button?.text ||
+      reqBody?.listResponse?.title ||
+      reqBody?.response?.title ||
+      '';
+    return {
+      source: (reqBody?.selectedRowId || reqBody?.listResponse) ? 'list' : 'button',
+      id: String(flatId).trim(),
+      title: String(flatText).trim(),
+    };
+  }
+
+  const msg = msgContent || {};
+  if (msg.buttonsResponseMessage) {
+    return {
+      source: 'button',
+      id: String(msg.buttonsResponseMessage.selectedButtonId || '').trim(),
+      title: String(msg.buttonsResponseMessage.selectedDisplayText || '').trim(),
+    };
+  }
+  if (msg.templateButtonReplyMessage) {
+    return {
+      source: 'button',
+      id: String(msg.templateButtonReplyMessage.selectedId || '').trim(),
+      title: String(msg.templateButtonReplyMessage.selectedDisplayText || '').trim(),
+    };
+  }
+  if (msg.listResponseMessage) {
+    return {
+      source: 'list',
+      id: String(msg.listResponseMessage.singleSelectReply?.selectedRowId || '').trim(),
+      title: String(msg.listResponseMessage.title || '').trim(),
+    };
+  }
+  if (msg.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson) {
+    try {
+      const parsed = JSON.parse(msg.interactiveResponseMessage.nativeFlowResponseMessage.paramsJson);
+      if (parsed && (parsed.id || parsed.selectedId || parsed.rowId)) {
+        return {
+          source: 'interactive',
+          id: String(parsed.id || parsed.selectedId || parsed.rowId).trim(),
+          title: String(parsed.title || parsed.text || '').trim(),
+        };
+      }
+    } catch (_) {}
+  }
+
+  return null;
+}
+
 async function normalizarPayloadWebhook(reqBody) {
   if (!reqBody || typeof reqBody !== 'object') return null;
 
@@ -1064,6 +1130,10 @@ async function normalizarPayloadWebhook(reqBody) {
       reqBody.data?.message?.pttMessage ||
       null;
     const text = extrairTextoDePayload(msgContent, reqBody, imageObj, 0, videoObj);
+    const selecaoInterativa = extrairSelecaoInterativa(msgContent, reqBody);
+    const interactiveId = selecaoInterativa?.id || null;
+    const interactiveTitle = selecaoInterativa?.title || null;
+    const interactiveSource = selecaoInterativa?.source || null;
 
     const isAudio = Boolean(audioObj || reqBody.isAudio || ['audio', 'ptt'].includes(reqBody.type));
     const isImage = Boolean(imageObj || reqBody.isImage || reqBody.type === 'image');
@@ -1132,6 +1202,9 @@ async function normalizarPayloadWebhook(reqBody) {
         senderLid,
         pushName,
         text,
+        interactiveId,
+        interactiveTitle,
+        interactiveSource,
         isAudio,
         isImage,
         isVideo,
@@ -1155,7 +1228,7 @@ async function normalizarPayloadWebhook(reqBody) {
       pushName = dadosContato?.name || dadosContato?.pushName || '';
     }
 
-    if (!text && !base64Audio && !isImage && !isSticker && !isVideo) return null;
+    if (!text && !interactiveId && !base64Audio && !isImage && !isSticker && !isVideo) return null;
 
     return {
       origem: 'WAPI',
@@ -1172,6 +1245,9 @@ async function normalizarPayloadWebhook(reqBody) {
       senderLid,
       pushName,
       text,
+      interactiveId,
+      interactiveTitle,
+      interactiveSource,
       isAudio,
       isImage,
       isVideo,
@@ -1213,7 +1289,11 @@ async function normalizarPayloadWebhook(reqBody) {
       reqBody.data?.message?.videoMessage ||
       null;
     const text = extrairTextoDePayload(msgContentEvo, reqBody, msgContentEvo?.imageMessage, 0, videoObjEvo);
-    if (reqBody.event === 'messages.update' && !text && !editInfoEvo.isEdited) return null;
+    const selecaoInterativaEvo = extrairSelecaoInterativa(msgContentEvo, reqBody);
+    const interactiveIdEvo = selecaoInterativaEvo?.id || null;
+    const interactiveTitleEvo = selecaoInterativaEvo?.title || null;
+    const interactiveSourceEvo = selecaoInterativaEvo?.source || null;
+    if (reqBody.event === 'messages.update' && !text && !interactiveIdEvo && !editInfoEvo.isEdited) return null;
 
     const stickerObjEvo = msgContentEvo?.stickerMessage || null;
     const isStickerEvo = Boolean(msgData.messageType === 'stickerMessage' || stickerObjEvo || reqBody.type === 'sticker');
@@ -1257,6 +1337,9 @@ async function normalizarPayloadWebhook(reqBody) {
         senderLid: senderLidEvo,
         pushName,
         text,
+        interactiveId: interactiveIdEvo,
+        interactiveTitle: interactiveTitleEvo,
+        interactiveSource: interactiveSourceEvo,
         isAudio,
         isImage,
         isVideo: isVideoEvo,
@@ -1275,7 +1358,7 @@ async function normalizarPayloadWebhook(reqBody) {
       };
     }
 
-    if (!text && !base64Audio && !isImage && !isStickerEvo && !isVideoEvo) return null;
+    if (!text && !interactiveIdEvo && !base64Audio && !isImage && !isStickerEvo && !isVideoEvo) return null;
 
     return {
       origem: 'EVOLUTION',
@@ -1292,6 +1375,9 @@ async function normalizarPayloadWebhook(reqBody) {
       senderLid: senderLidEvo,
       pushName,
       text,
+      interactiveId: interactiveIdEvo,
+      interactiveTitle: interactiveTitleEvo,
+      interactiveSource: interactiveSourceEvo,
       isAudio,
       isImage,
       isVideo: isVideoEvo,
@@ -1450,6 +1536,7 @@ module.exports = {
   enviarListaUniversal,
   enviarPixUniversal,
   normalizarPayloadWebhook,
+  extrairSelecaoInterativa,
   baixarMidiaWAPI,
   baixarLinkMidiaWAPI,
   verificarTelefoneWAPI,

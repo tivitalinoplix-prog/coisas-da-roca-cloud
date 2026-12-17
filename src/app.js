@@ -25,6 +25,13 @@ try {
   console.warn('[app] operacoesHibridasDiogoService.js indisponível:', e.message);
 }
 
+let operatorMenuService = null;
+try {
+  operatorMenuService = require('./services/operatorMenuService');
+} catch (e) {
+  console.warn('[app] operatorMenuService.js indisponível:', e.message);
+}
+
 let db = null;
 try {
   db = require('./database');
@@ -1657,6 +1664,37 @@ app.post(['/webhook', '/webhook/whatsapp', '/api/webhook'], async (req, res) => 
 
     if (foiEnviadoPeloBot(chaveCanonica, textoRecebido, normalizado.messageId, isEdited)) {
       return;
+    }
+
+    // 0. Painel Interativo por Botões/Listas (#menu, #painel, cliques de botão e respostas pendentes)
+    if (operatorMenuService && typeof operatorMenuService.processarEventoOperador === 'function') {
+      const autorizadoMenu = isUsuarioAutorizadoComando(normalizado, chaveCanonica, telefoneReal);
+      if (autorizadoMenu) {
+        const menuAdapter = operatorMenuService.createWapiMenuAdapter(whatsappAdapter, (resEnvio) => {
+          const sentId = resEnvio?.messageId || resEnvio?.id || resEnvio?.key?.id || null;
+          if (sentId) registrarEnvioBot(chaveCanonica, '', sentId);
+        });
+        const resMenu = await operatorMenuService.processarEventoOperador({
+          chaveCanonica,
+          destinoEnvio,
+          texto: textoRecebido,
+          interactiveId: normalizado?.interactiveId || null,
+          autorizado: true,
+          redisService,
+          adapter: menuAdapter,
+          handlers: {
+            marcarFalta: async (item) => redisService.adicionarFalta(item),
+            liberarProduto: async (item) => redisService.removerFalta(item),
+            reiniciarChat: async () => redisService.limparSessao(chaveCanonica),
+            executarComandoLegado: async (cmdTexto) =>
+              tratarComandoOperacional(cmdTexto, destinoEnvio, normalizado, chaveCanonica, telefoneReal),
+          },
+        });
+        if (resMenu?.handled) {
+          await sincronizarPausaGlobal();
+          return;
+        }
+      }
     }
 
     // 1. Comandos '#' e atalhos por emoji (📋 = #resumo, 🖨️ = #imprimir) executados ANTES da trava global
