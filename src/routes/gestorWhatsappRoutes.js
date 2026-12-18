@@ -105,7 +105,6 @@ function resumirCampanhaSegura(camp) {
       loteDiarioMax: 250,
       iniciarEmMs: 0,
       textoPreview: '',
-      textoCompleto: '',
     };
   }
   const status = String(camp.status || 'NENHUMA').toUpperCase();
@@ -125,7 +124,6 @@ function resumirCampanhaSegura(camp) {
     loteDiarioMax: Number(camp.loteDiarioMax || 250),
     iniciarEmMs: Number(camp.iniciarEmMs || 0),
     textoPreview: String(camp.texto || '').slice(0, 180),
-    textoCompleto: String(camp.texto || ''),
   };
 }
 

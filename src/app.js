@@ -259,7 +259,7 @@ app.get(['/', '/gestor', '/gestor/'], (req, res) => {
   res.sendFile(path.join(__dirname, 'assets', 'gestor.html'));
 });
 
-const PORT = process.env.PORT || 3001;
+const PORT = process.env.PORT || 3000;
 const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY || 'coisasdaroca_internal_caixa1_secret_2026';
 
 const logoPath = path.join(__dirname, 'assets', 'logo_coisas_da_roca.jpg');
@@ -2912,8 +2912,8 @@ app.get('/health', async (req, res) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`[Coisas da Roça] Servidor de atendimento rodando 24/7 na porta ${PORT}`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Coisas da Roça] Servidor de atendimento rodando 24/7 em http://0.0.0.0:${PORT}`);
     setTimeout(() => {
       sincronizarMapaLidsEmSegundoPlano().catch(() => {});
     }, 15000).unref();

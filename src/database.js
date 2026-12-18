@@ -7,21 +7,32 @@
 require('dotenv').config();
 const { Pool } = require('pg');
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
-  max: parseInt(process.env.DB_POOL_MAX || '10', 10),
-  min: 1,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 8000,
-  keepAlive: true,
-  keepAliveInitialDelayMillis: 10000
-});
+let pool;
+if (process.env.DATABASE_URL) {
+  pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
+    max: parseInt(process.env.DB_POOL_MAX || '10', 10),
+    min: 1,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 8000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000
+  });
 
-// Impede que quedas momentâneas de rede com o Supabase derrubem o processo Node.js
-pool.on('error', (err) => {
-  console.error('⚠️ [PostgreSQL Pool] Erro inesperado em cliente ocioso:', err.message);
-});
+  // Impede que quedas momentâneas de rede com o Supabase derrubem o processo Node.js
+  pool.on('error', (err) => {
+    console.error('⚠️ [PostgreSQL Pool] Erro inesperado em cliente ocioso:', err.message);
+  });
+} else {
+  console.warn('[PostgreSQL Pool] DATABASE_URL não definida — operando em modo fallback seguro (sem banco externo).');
+  pool = {
+    query: async () => ({ rows: [] }),
+    connect: async () => ({ query: async () => ({ rows: [] }), release: () => {} }),
+    end: async () => {},
+    on: () => {},
+  };
+}
 
 async function upsertCliente({ telefone, nome }) {
   if (!telefone) return;
