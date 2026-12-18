@@ -249,7 +249,13 @@ app.use(cors());
 app.use(express.json({ limit: '25mb' }));
 app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 app.use('/assets', express.static(path.join(__dirname, 'assets')));
-app.get(['/gestor', '/gestor/'], (req, res) => {
+app.get('/sw.js', (req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Service-Worker-Allowed', '/');
+  res.sendFile(path.join(__dirname, 'assets', 'sw.js'));
+});
+app.get(['/', '/gestor', '/gestor/'], (req, res) => {
   res.sendFile(path.join(__dirname, 'assets', 'gestor.html'));
 });
 
