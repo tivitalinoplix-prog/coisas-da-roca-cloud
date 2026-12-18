@@ -444,6 +444,7 @@ async function executarCampanhaCoorte({
   respeitarJanelaEmTempoReal = false,
   tetoDiarioOverride = null,
   intervaloNotificacaoDias = 3,
+  onProgressoEnvio = null,
 } = {}) {
   const tetoDiarioEfetivo = Math.min(Math.max(Number(tetoDiarioOverride || 400), 1), 400);
   const limiteEfetivo = Math.min(Math.max(Number(limiteDisparos ?? limiteEnvios ?? 250) || 250, 1), 400);
@@ -617,6 +618,9 @@ async function executarCampanhaCoorte({
 
     if (resultado.sucesso) {
       enviados++;
+      if (typeof onProgressoEnvio === 'function') {
+        await Promise.resolve(onProgressoEnvio({ enviados, falhas, cliente: c })).catch(() => {});
+      }
       if (enviados >= limiteEfetivo) break;
     } else {
       falhas++;

@@ -90,8 +90,58 @@ async function notificarProgressoCampanhaProgramada(destino, texto) {
   await whatsappAdapter.enviarTextoUniversal(destino, texto).catch(() => {});
 }
 
+let campanhaEmExecucaoNesteProcesso = false;
+const TIMEOUT_CAMPANHA_ZUMBI_MS = 5 * 60 * 1000;
+
+async function recuperarCampanhaTravadaSeNecessario() {
+  if (typeof redisService?.obterCampanhaProgramada !== 'function') {
+    return { recuperada: false, motivo: 'SEM_REDIS_HELPER' };
+  }
+  const camp = await redisService.obterCampanhaProgramada();
+  if (!camp || camp.status !== 'EM_EXECUCAO' || campanhaEmExecucaoNesteProcesso) {
+    return { recuperada: false };
+  }
+
+  const refMs = Date.parse(camp.heartbeatEm || camp.ultimaExecucaoEm || '') || 0;
+  if (refMs > 0 && (Date.now() - refMs) < TIMEOUT_CAMPANHA_ZUMBI_MS) {
+    return { recuperada: false, motivo: 'EM_ANDAMENTO_RECENTE' };
+  }
+
+  if (typeof redisService.liberarLockCampanhaProgramada === 'function') {
+    await redisService.liberarLockCampanhaProgramada().catch(() => {});
+  }
+
+  const enviadosHoje = typeof disparoHumanizadoService?.obterTotalDisparosHojePersistido === 'function'
+    ? Number(await disparoHumanizadoService.obterTotalDisparosHojePersistido().catch(() => 0))
+    : 0;
+  camp.enviadosAcumulados = Math.max(Number(camp.enviadosAcumulados || 0), enviadosHoje);
+
+  if (camp.metaTotal > 0 && camp.enviadosAcumulados >= camp.metaTotal) {
+    camp.status = 'CONCLUIDA';
+  } else {
+    camp.status = 'PAUSADA_JANELA';
+    const janelaAberta = Boolean(disparoHumanizadoService?.isJanelaComercialPermitida?.());
+    camp.iniciarEmMs = janelaAberta
+      ? Date.now()
+      : disparoHumanizadoService.calcularProximaJanelaComercialBRT().timestampMs;
+  }
+
+  camp.recuperadaEm = new Date().toISOString();
+  await redisService.salvarCampanhaProgramada(camp);
+  console.log(`[CRON Encarte] 🔄 Campanha travada em EM_EXECUCAO recuperada → ${camp.status} (${camp.enviadosAcumulados}/${camp.metaTotal || '?'})`);
+  return {
+    recuperada: true,
+    status: camp.status,
+    enviadosAcumulados: camp.enviadosAcumulados,
+    iniciarEmMs: camp.iniciarEmMs,
+  };
+}
+
 async function processarCampanhaProgramadaTick() {
   if (typeof redisService?.obterCampanhaProgramada !== 'function') return { executado: false, motivo: 'SEM_REDIS_HELPER' };
+  await recuperarCampanhaTravadaSeNecessario().catch((err) => {
+    console.warn('[CRON Encarte] Falha no auto-recovery:', err.message);
+  });
   const camp = await redisService.obterCampanhaProgramada();
   if (!camp || !['AGENDADA', 'PAUSADA_JANELA'].includes(camp.status)) {
     return { executado: false, motivo: 'NENHUMA_PROGRAMADA' };
@@ -126,6 +176,7 @@ async function processarCampanhaProgramadaTick() {
     return { executado: false, motivo: 'LOCK_EM_EXECUCAO' };
   }
 
+  campanhaEmExecucaoNesteProcesso = true;
   try {
     // Recarrega para evitar corrida após adquirir o lock
     const atual = await redisService.obterCampanhaProgramada();
@@ -138,7 +189,8 @@ async function processarCampanhaProgramadaTick() {
       atual.contatosSincronizados = true;
     }
 
-    const faltaMeta = atual.metaTotal > 0 ? Math.max(0, Number(atual.metaTotal) - Number(atual.enviadosAcumulados || 0)) : saldoHoje;
+    const baseAcumulado = Math.max(Number(atual.enviadosAcumulados || 0), 0);
+    const faltaMeta = atual.metaTotal > 0 ? Math.max(0, Number(atual.metaTotal) - baseAcumulado) : saldoHoje;
     if (atual.metaTotal > 0 && faltaMeta <= 0) {
       atual.status = 'CONCLUIDA';
       await redisService.salvarCampanhaProgramada(atual);
@@ -148,11 +200,12 @@ async function processarCampanhaProgramadaTick() {
     const limiteCiclo = Math.min(saldoHoje, faltaMeta || saldoHoje);
     atual.status = 'EM_EXECUCAO';
     atual.ultimaExecucaoEm = new Date().toISOString();
+    atual.heartbeatEm = new Date().toISOString();
     await redisService.salvarCampanhaProgramada(atual);
 
     await notificarProgressoCampanhaProgramada(
       atual.destinoNotificacao,
-      `🚀 *Iniciando lote do encarte programado!*\n• Enviados até agora: *${atual.enviadosAcumulados || 0}*\n• Meta deste lote: até *${limiteCiclo}* contatos (anti-ban 45–90s)`
+      `🚀 *Iniciando lote do encarte programado!*\n• Enviados até agora: *${baseAcumulado}*\n• Meta deste lote: até *${limiteCiclo}* contatos (anti-ban 45–90s)`
     );
 
     const resultado = await disparoHumanizadoService.executarCampanhaCoorte({
@@ -166,10 +219,16 @@ async function processarCampanhaProgramadaTick() {
       respeitarJanelaEmTempoReal: true,
       tetoDiarioOverride: tetoDiario,
       intervaloNotificacaoDias: 3,
+      onProgressoEnvio: async ({ enviados }) => {
+        atual.enviadosAcumulados = baseAcumulado + Number(enviados || 0);
+        atual.heartbeatEm = new Date().toISOString();
+        await redisService.salvarCampanhaProgramada(atual);
+      },
     });
 
     const envCiclo = Number(resultado?.enviados || 0);
-    atual.enviadosAcumulados = Number(atual.enviadosAcumulados || 0) + envCiclo;
+    atual.enviadosAcumulados = baseAcumulado + envCiclo;
+    atual.heartbeatEm = new Date().toISOString();
 
     if (resultado?.abortado) {
       atual.status = 'CANCELADA';
@@ -210,6 +269,7 @@ async function processarCampanhaProgramadaTick() {
     );
     return { executado: true, pausado: true, enviados: envCiclo, proximaJanela: proxJanela.label };
   } finally {
+    campanhaEmExecucaoNesteProcesso = false;
     if (typeof redisService.liberarLockCampanhaProgramada === 'function') {
       await redisService.liberarLockCampanhaProgramada().catch(() => {});
     }
@@ -312,6 +372,13 @@ function iniciarRotinasAgendadas() {
     }
   }, { timezone: 'America/Sao_Paulo' });
 
+  // Auto-recovery no boot caso um deploy/restart anterior tenha interrompido um lote EM_EXECUCAO
+  setTimeout(() => {
+    recuperarCampanhaTravadaSeNecessario().catch((e) => {
+      console.warn('[CRON Encarte Boot] Erro no auto-recovery:', e.message);
+    });
+  }, 8000).unref();
+
   console.log('[CRON] Rotinas agendadas (D+15, Churrasco, Água 20L, Encarte Programado, Sentinela SGM, Monitor Impressora e Fechamento 19h30) registradas.');
 }
 
@@ -319,5 +386,6 @@ module.exports = {
   iniciarRotinasAgendadas,
   executarCronCampanhaSeLiberado,
   processarCampanhaProgramadaTick,
+  recuperarCampanhaTravadaSeNecessario,
   verificarSaudeImpressoraProativa,
 };

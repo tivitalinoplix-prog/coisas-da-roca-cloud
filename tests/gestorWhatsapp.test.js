@@ -369,3 +369,49 @@ test('POST /api/gestor/campanha/revisar-antiban retorna HTTP 200 e decodificarEs
     assert.ok(['baixo', 'medio', 'alto'].includes(d.nivelRisco));
   });
 });
+
+test('recuperarCampanhaTravadaSeNecessario destrava campanha EM_EXECUCAO zumbi preservando enviadosHoje', async () => {
+  const redisService = require('../src/services/redisService');
+  const disparoService = require('../src/services/disparoHumanizadoService');
+  const cronService = require('../src/services/cronService');
+
+  const origObter = redisService.obterCampanhaProgramada;
+  const origSalvar = redisService.salvarCampanhaProgramada;
+  const origLiberar = redisService.liberarLockCampanhaProgramada;
+  const origTotal = disparoService.obterTotalDisparosHojePersistido;
+  const origJanela = disparoService.isJanelaComercialPermitida;
+  const origProx = disparoService.calcularProximaJanelaComercialBRT;
+
+  let salva = null;
+  let lockLiberado = false;
+  redisService.obterCampanhaProgramada = async () => ({
+    status: 'EM_EXECUCAO',
+    enviadosAcumulados: 0,
+    metaTotal: 350,
+    ultimaExecucaoEm: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+  });
+  redisService.salvarCampanhaProgramada = async (c) => { salva = c; };
+  redisService.liberarLockCampanhaProgramada = async () => { lockLiberado = true; };
+  disparoService.obterTotalDisparosHojePersistido = async () => 141;
+  disparoService.isJanelaComercialPermitida = () => false;
+  disparoService.calcularProximaJanelaComercialBRT = () => ({ timestampMs: 1800000000000, label: '19/12 às 08:33' });
+
+  try {
+    const r = await cronService.recuperarCampanhaTravadaSeNecessario();
+    assert.equal(r.recuperada, true);
+    assert.equal(r.status, 'PAUSADA_JANELA');
+    assert.equal(r.enviadosAcumulados, 141);
+    assert.equal(lockLiberado, true);
+    assert.equal(salva.status, 'PAUSADA_JANELA');
+    assert.equal(salva.enviadosAcumulados, 141);
+    assert.equal(salva.iniciarEmMs, 1800000000000);
+    assert.ok(salva.recuperadaEm);
+  } finally {
+    redisService.obterCampanhaProgramada = origObter;
+    redisService.salvarCampanhaProgramada = origSalvar;
+    redisService.liberarLockCampanhaProgramada = origLiberar;
+    disparoService.obterTotalDisparosHojePersistido = origTotal;
+    disparoService.isJanelaComercialPermitida = origJanela;
+    disparoService.calcularProximaJanelaComercialBRT = origProx;
+  }
+});
