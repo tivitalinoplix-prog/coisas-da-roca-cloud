@@ -175,24 +175,31 @@ async function capturarMidiaAlbumEncarteSeAtivo({
 }
 
 // Mapa fixo de LIDs verificados da gerência e loja (imune a reinício de Redis ou Cenário 2 W-API)
+// ATENÇÃO: mantém Diogo para resolução de telefone/proteção anti-disparo, mas NÃO autoriza comandos #.
 const LIDS_AUTORIZADOS_MAP = {
-  'lid:214516470173898': '5522999766763', // Diogo Farah (Proprietário)
-  'lid:173679971422247': '5522998586180', // Thiago Vitalino (Engenharia)
+  'lid:214516470173898': '5522999766763', // Diogo Farah (Proprietário - sem comandos # no WhatsApp)
+  'lid:173679971422247': '5522998586180', // Thiago Vitalino (Engenharia - comandos # ativos)
   'lid:99746387607644': '5522997621921',  // WhatsApp Oficial Coisas da Roça
 };
 
+const LIDS_COMANDO_AUTORIZADOS = new Set([
+  'lid:173679971422247', // Thiago Vitalino (Engenharia)
+  'lid:99746387607644',  // WhatsApp Oficial Coisas da Roça
+]);
+
 /**
- * Verifica se o telefone ou @lid é do Diogo (Proprietário), Thiago (Engenharia) ou da própria Loja
+ * Verifica se o telefone ou @lid está autorizado a enviar comandos # pelo WhatsApp.
+ * Restrito a Thiago (Engenharia: 5522998586180) e ao próprio número da Loja (5522997621921).
  */
 function isTelefoneComandoAutorizado(telefoneOuChave = '') {
   const lidNorm = normalizarChaveLid(telefoneOuChave);
-  if (lidNorm && LIDS_AUTORIZADOS_MAP[lidNorm]) return true;
+  if (lidNorm && LIDS_COMANDO_AUTORIZADOS.has(lidNorm)) return true;
+  if (lidNorm) return false;
 
   const limpo = String(telefoneOuChave || '').replace(/@.*$/, '').replace(/\D/g, '');
   if (!limpo || limpo.length < 7) return false;
 
   if (
-    limpo === '214516470173898' ||
     limpo === '173679971422247' ||
     limpo === '99746387607644'
   ) {
@@ -200,7 +207,6 @@ function isTelefoneComandoAutorizado(telefoneOuChave = '') {
   }
 
   return (
-    limpo.endsWith('99766763') || // Diogo Farah (+55 22 99976-6763)
     limpo.endsWith('98586180') || // Thiago Vitalino (+55 22 99858-6180)
     limpo.endsWith('7621921') || // Balcão Loja (+55 22 99762-1921)
     limpo.endsWith('97621921') // Balcão Loja

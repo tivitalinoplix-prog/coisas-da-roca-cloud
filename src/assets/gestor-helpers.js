@@ -11,7 +11,9 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const API_BASE = 'https://coisasdaroca-core.onrender.com/api/gestor';
+  const API_BASE = (typeof window !== 'undefined' && window.location && window.location.hostname.includes('onrender.com'))
+    ? '/api/gestor'
+    : 'https://coisasdaroca-core.onrender.com/api/gestor';
   const MAX_FOTOS_ENCARTE = 15;
 
   const CATEGORIAS_DAM = [

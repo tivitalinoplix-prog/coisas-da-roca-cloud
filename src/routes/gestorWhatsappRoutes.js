@@ -91,6 +91,108 @@ function autenticarGestorOpcional(req, res, next) {
   return next();
 }
 
+function decodificarEscPosParaTexto(raw) {
+  if (raw === null || raw === undefined) return '';
+  let texto = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
+  // Se vier em base64 (sem espaços/quebras e só caracteres base64), decodifica primeiro
+  if (/^[A-Za-z0-9+/=\r\n]{24,}$/.test(texto.trim()) && !texto.includes(' ') && /[\x1b\x1d]/.test(texto) === false) {
+    try {
+      const buf = Buffer.from(texto.trim(), 'base64');
+      const dec = buf.toString('utf8');
+      if (dec && /[a-zA-Z0-9]/.test(dec)) texto = dec;
+    } catch (_) {}
+  }
+  // Remove comandos ESC/GS comuns de impressora térmica (MP-100S TH / ESC-POS)
+  texto = texto
+    .replace(/\x1b\x40/g, '')          // ESC @ (init)
+    .replace(/\x1b\x64./gs, '\n')       // ESC d n (feed)
+    .replace(/\x1b[\x20-\x2f]*[\x30-\x7e].?/gs, (m) => {
+      // Preserva apenas se o último char for imprimível fora de sequências curtas ESC
+      const c = m.charCodeAt(1);
+      if ([0x45, 0x61, 0x74, 0x4d, 0x21, 0x2d, 0x47, 0x33, 0x52].includes(c)) return '';
+      return '';
+    })
+    .replace(/\x1d\x56[\x00-\xff]?/gs, '') // GS V (cut)
+    .replace(/\x1d\x21[\x00-\xff]/gs, '')  // GS ! (size)
+    .replace(/\x1d[\x20-\x7e][\x00-\xff]?/gs, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return texto.slice(0, 2500);
+}
+
+function revisarMensagemAntiBan(mensagemRaw = '', tema = '', tom = 'amigavel') {
+  const original = String(mensagemRaw || '').trim();
+  const motivos = [];
+  let nivelRisco = 'baixo';
+  let texto = original;
+
+  if (!original) {
+    return {
+      ok: true,
+      mensagemSegura: '',
+      nivelRisco: 'alto',
+      motivos: ['Mensagem vazia. Escreva uma oferta curta e natural antes de enviar.'],
+      motor: 'regras-antiban',
+    };
+  }
+
+  // Verifica excesso de caixa alta
+  const letras = (texto.match(/[A-Za-zÀ-ÿ]/g) || []);
+  const maiusculas = (texto.match(/[A-ZÀ-Ý]/g) || []);
+  if (letras.length >= 20 && maiusculas.length / letras.length > 0.45) {
+    motivos.push('Excesso de letras MAIÚSCULAS (parece spam). Reduzido para escrita natural.');
+    nivelRisco = 'alto';
+    texto = texto.replace(/\b([A-ZÀ-Ý]{5,})\b/g, (w) => {
+      if (['PIX', 'KG', 'OBS', 'ACR', 'OFF', 'VIP'].includes(w)) return w;
+      return w.charAt(0) + w.slice(1).toLowerCase();
+    });
+  }
+
+  // Verifica links encurtados
+  if (/(bit\.ly|tinyurl\.com|cutt\.ly|shorturl|encurtador)/i.test(texto)) {
+    motivos.push('Evite links encurtados (bit.ly etc.); eles aumentam risco de denúncia/bloqueio.');
+    nivelRisco = 'alto';
+  }
+
+  // Verifica excesso de exclamações
+  if (/!{3,}/.test(texto)) {
+    motivos.push('Múltiplos pontos de exclamação reduzidos para leitura mais natural.');
+    if (nivelRisco === 'baixo') nivelRisco = 'medio';
+    texto = texto.replace(/!{2,}/g, '!');
+  }
+
+  // Verifica falta de saudação/personalização {nome}
+  if (!/\{nome\}/i.test(texto)) {
+    motivos.push('Adicionado {nome} e saudação variada (Spintax) para evitar mensagens idênticas.');
+    if (nivelRisco === 'baixo') nivelRisco = 'medio';
+    const prefixo = tom === 'direto'
+      ? '{Olá|Oi}, {nome}! '
+      : '{Olá|Oi|Bom dia}, {nome}! Tudo bem? ';
+    texto = `${prefixo}${texto}`;
+  }
+
+  // Verifica ausência de opção de saída ou excesso de tamanho
+  if (texto.length > 900) {
+    motivos.push('Texto longo demais para WhatsApp (ideal abaixo de 650 caracteres).');
+    if (nivelRisco === 'baixo') nivelRisco = 'medio';
+  }
+
+  if (motivos.length === 0) {
+    motivos.push('Mensagem natural, personalizada e com baixo risco de bloqueio.');
+  }
+
+  return {
+    ok: true,
+    mensagemSegura: texto,
+    nivelRisco,
+    motivos,
+    motor: 'regras-antiban',
+  };
+}
+
 function resumirCampanhaSegura(camp) {
   if (!camp || typeof camp !== 'object') {
     return {
@@ -105,6 +207,7 @@ function resumirCampanhaSegura(camp) {
       loteDiarioMax: 250,
       iniciarEmMs: 0,
       textoPreview: '',
+      textoCompleto: '',
     };
   }
   const status = String(camp.status || 'NENHUMA').toUpperCase();
@@ -124,6 +227,7 @@ function resumirCampanhaSegura(camp) {
     loteDiarioMax: Number(camp.loteDiarioMax || 250),
     iniciarEmMs: Number(camp.iniciarEmMs || 0),
     textoPreview: String(camp.texto || '').slice(0, 180),
+    textoCompleto: String(camp.texto || ''),
   };
 }
 
@@ -375,13 +479,20 @@ function criarRotasGestorWhatsapp(deps = {}) {
       }
       const limite = Math.min(Math.max(parseInt(req.query?.limit || '20', 10) || 20, 1), 40);
       const r = await db.pool.query(
-        `SELECT id, pedido_id, cliente_nome, cliente_telefone, tipo_comanda, status, erro_mensagem, criado_em, impresso_em
+        `SELECT id, pedido_id, cliente_nome, cliente_telefone, tipo_comanda, status, erro_mensagem, criado_em, impresso_em, dados_formatados_escpos
          FROM public.fila_impressao
          ORDER BY criado_em DESC
          LIMIT $1;`,
         [limite]
       );
-      return res.json({ ok: true, total: r.rows.length, itens: r.rows });
+      const itens = (r.rows || []).map((row) => {
+        const { dados_formatados_escpos: escpos, ...resto } = row;
+        return {
+          ...resto,
+          texto_comanda: decodificarEscPosParaTexto(escpos),
+        };
+      });
+      return res.json({ ok: true, total: itens.length, itens });
     } catch (err) {
       return res.status(500).json({ error: err.message });
     }
@@ -610,6 +721,18 @@ function criarRotasGestorWhatsapp(deps = {}) {
     }
   });
 
+  router.post('/campanha/revisar-antiban', async (req, res) => {
+    try {
+      const mensagem = String(req.body?.mensagem || '').trim();
+      const tema = String(req.body?.tema || '').trim();
+      const tom = String(req.body?.tom || 'amigavel').trim();
+      const resultado = revisarMensagemAntiBan(mensagem, tema, tom);
+      return res.json(resultado);
+    } catch (err) {
+      return res.status(500).json({ error: err.message });
+    }
+  });
+
   router.post('/campanha/parar', async (req, res) => {
     try {
       if (typeof redisService?.definirAbortarCampanha === 'function') {
@@ -637,4 +760,6 @@ module.exports = {
   gerarVCardContatos,
   CORTES_RAPIDOS_PADRAO,
   autenticarGestorOpcional,
+  decodificarEscPosParaTexto,
+  revisarMensagemAntiBan,
 };

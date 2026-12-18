@@ -190,7 +190,6 @@ function isTelefoneAutorizadoFallback(telefoneOuChave = '') {
   const str = String(telefoneOuChave || '').trim();
   if (!str) return false;
   if (
-    str.includes('214516470173898') || // Diogo Farah (@lid)
     str.includes('173679971422247') || // Thiago Vitalino (@lid)
     str.includes('99746387607644')     // Loja (@lid)
   ) {
@@ -200,8 +199,7 @@ function isTelefoneAutorizadoFallback(telefoneOuChave = '') {
   const limpo = str.replace(/@.*$/, '').replace(/\D/g, '');
   if (!limpo || limpo.length < 7 || limpo.length > 13) return false;
   return (
-    limpo.endsWith('99766763') || // Diogo Farah
-    limpo.endsWith('98586180') || // Thiago Vitalino
+    limpo.endsWith('98586180') || // Thiago Vitalino (+55 22 99858-6180)
     limpo.endsWith('7621921') || // Balcão Loja
     limpo.endsWith('97621921')
   );
@@ -209,11 +207,10 @@ function isTelefoneAutorizadoFallback(telefoneOuChave = '') {
 
 function isUsuarioAutorizadoComando(normalizado, chaveCanonica = '', telefoneReal = '') {
   if (normalizado?.fromMe) return true;
-  const checkDiogo = operacoesHibridasDiogoService && typeof operacoesHibridasDiogoService.isTelefoneComandoAutorizado === 'function'
+  const checkAutorizado = operacoesHibridasDiogoService && typeof operacoesHibridasDiogoService.isTelefoneComandoAutorizado === 'function'
     ? (operacoesHibridasDiogoService.isTelefoneComandoAutorizado(telefoneReal) || operacoesHibridasDiogoService.isTelefoneComandoAutorizado(chaveCanonica))
     : (isTelefoneAutorizadoFallback(telefoneReal) || isTelefoneAutorizadoFallback(chaveCanonica));
-  if (checkDiogo) return true;
-  return isContatoEquipePorTelefone(chaveCanonica, telefoneReal);
+  return Boolean(checkAutorizado);
 }
 
 /**

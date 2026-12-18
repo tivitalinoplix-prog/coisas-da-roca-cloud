@@ -190,3 +190,20 @@ test('sanitizeWhatsAppText remove menção à marca Toledo', () => {
   assert.equal(cleaned.includes('Toledo'), false);
   assert.ok(cleaned.includes('balança'));
 });
+
+test('isTelefoneComandoAutorizado permite apenas Thiago e Loja (bloqueia Diogo nos comandos #)', () => {
+  const { isTelefoneComandoAutorizado } = require('../src/services/operacoesHibridasDiogoService');
+  // Thiago Vitalino (Engenharia) — autorizado
+  assert.equal(isTelefoneComandoAutorizado('5522998586180'), true);
+  assert.equal(isTelefoneComandoAutorizado('5522998586180@s.whatsapp.net'), true);
+  assert.equal(isTelefoneComandoAutorizado('lid:173679971422247'), true);
+  // WhatsApp oficial da Loja — autorizado
+  assert.equal(isTelefoneComandoAutorizado('5522997621921'), true);
+  assert.equal(isTelefoneComandoAutorizado('lid:99746387607644'), true);
+  // Diogo Farah — NÃO autorizado para comandos # no WhatsApp
+  assert.equal(isTelefoneComandoAutorizado('5522999766763'), false);
+  assert.equal(isTelefoneComandoAutorizado('5522999766763@s.whatsapp.net'), false);
+  assert.equal(isTelefoneComandoAutorizado('lid:214516470173898'), false);
+  // Terceiro desconhecido — bloqueado
+  assert.equal(isTelefoneComandoAutorizado('5522988887777'), false);
+});

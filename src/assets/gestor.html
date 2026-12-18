@@ -99,6 +99,20 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/pwa-192x192.png" />
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png" />
 <title>Coisas da Roça · Gestão</title>
+<meta name="description" content="Central WhatsApp, encartes, faltas no balcão e comandas do Açougue e Mercearia Coisas da Roça." />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Coisas da Roça" />
+<meta property="og:url" content="https://coisasdaroca-core.onrender.com/" />
+<meta property="og:title" content="ACR Gestor · Coisas da Roça" />
+<meta property="og:description" content="Central WhatsApp, encartes, faltas no balcão e comandas do Açougue e Mercearia Coisas da Roça." />
+<meta property="og:image" content="https://coisasdaroca-core.onrender.com/assets/pwa-512x512.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="512" />
+<meta property="og:image:height" content="512" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="ACR Gestor · Coisas da Roça" />
+<meta name="twitter:description" content="Central WhatsApp, encartes, faltas no balcão e comandas do Açougue e Mercearia Coisas da Roça." />
+<meta name="twitter:image" content="https://coisasdaroca-core.onrender.com/assets/pwa-512x512.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -3729,7 +3743,7 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
           <img class="pwa-install-icon" src="/assets/pwa-192x192.png" alt="Ícone ACR Gestor — Coisas da Roça" />
           <div class="pwa-install-copy">
             <h4>ACR Gestor no seu celular</h4>
-            <p>Deixe o ícone da loja na tela principal para abrir mais rápido, como um aplicativo.</p>
+            <p id="pwaInstallSubtitle">Toque no botão abaixo para baixar o aplicativo com a logo do Coisas da Roça direto na tela inicial.</p>
           </div>
         </div>
         <div class="pwa-steps" id="pwaInstallSteps" style="display:none;"></div>
@@ -3737,7 +3751,7 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
     </div>
     <div class="sheet-footer">
       <div class="pwa-install-actions">
-        <button type="button" class="btn-primary" id="btnPwaInstallPrimary" onclick="acaoPrincipalInstalarPwa()">Adicionar à tela inicial</button>
+        <button type="button" class="btn-primary" id="btnPwaInstallPrimary" onclick="acaoPrincipalInstalarPwa()">Instalar aplicativo agora</button>
         <button type="button" class="btn-ghost" id="btnPwaInstallLater" onclick="dispensarInstalarPwa()">Agora não</button>
       </div>
     </div>
@@ -4205,7 +4219,9 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
   const EXIBIR_PIN_UI = false;
   const ORDEM_ABAS = ['resumo', 'pedidos', 'notas', 'zap', 'desossa'];
   const H = window.ACRGestorHelpers;
-  const API_BASE = 'https://coisasdaroca-core.onrender.com/api/gestor';
+  const API_BASE = (typeof window !== 'undefined' && window.location && window.location.hostname.includes('onrender.com'))
+    ? '/api/gestor'
+    : 'https://coisasdaroca-core.onrender.com/api/gestor';
   const PIN_STORAGE_KEY = 'acr_gestor_pin';
   const LAST_CAMP_TEXT_KEY = 'acr_ultima_campanha_texto';
   const STORAGE_KEYS = {
@@ -7278,6 +7294,7 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
   const PWA_INSTALL_KEY = 'acr_gestor_install_dispensado_v1';
   let pwaDeferredPrompt = null;
   let pwaModoAtual = 'manual';
+  let pwaTimerFallback = null;
 
   function pwaEstaInstalado() {
     try {
@@ -7293,6 +7310,12 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
     } catch (_) {
       return false;
     }
+  }
+
+  function marcarPwaVistoOuInstalado() {
+    try {
+      localStorage.setItem(PWA_INSTALL_KEY, '1');
+    } catch (_) {}
   }
 
   function obterDecisaoPwa(forcar = false) {
@@ -7326,18 +7349,25 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
     const stepsEl = document.getElementById('pwaInstallSteps');
     const primaryBtn = document.getElementById('btnPwaInstallPrimary');
     const laterBtn = document.getElementById('btnPwaInstallLater');
+    const subtitleEl = document.getElementById('pwaInstallSubtitle');
     if (!stepsEl || !primaryBtn || !laterBtn) return;
 
     if (modo === 'native') {
       stepsEl.style.display = 'none';
       stepsEl.innerHTML = '';
-      primaryBtn.textContent = 'Adicionar à tela inicial';
+      if (subtitleEl) {
+        subtitleEl.textContent = 'Toque no botão abaixo para baixar o aplicativo com a logo do Coisas da Roça direto na tela inicial.';
+      }
+      primaryBtn.textContent = 'Instalar aplicativo agora';
       laterBtn.style.display = '';
       return;
     }
 
     if (modo === 'ios') {
       stepsEl.style.display = 'flex';
+      if (subtitleEl) {
+        subtitleEl.textContent = 'No iPhone, toque em Compartilhar e depois em Adicionar à Tela de Início para deixar o ícone do Coisas da Roça no celular.';
+      }
       stepsEl.innerHTML =
         '<div class="pwa-step">' +
           '<span class="pwa-step-ico" aria-hidden="true">' +
@@ -7357,6 +7387,9 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
     }
 
     stepsEl.style.display = 'flex';
+    if (subtitleEl) {
+      subtitleEl.textContent = 'Deixe o ícone do Coisas da Roça na tela principal para abrir mais rápido, como um aplicativo.';
+    }
     stepsEl.innerHTML =
       '<div class="pwa-step">' +
         '<span class="pwa-step-ico" aria-hidden="true">' +
@@ -7383,15 +7416,16 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
     } else if (document.querySelector('.modal-backdrop.open')) {
       return;
     }
+    if (!forcar) {
+      marcarPwaVistoOuInstalado();
+    }
     renderizarConteudoPwa(decisao.modo);
     document.getElementById('pwaInstallSheet')?.classList.add('open');
   }
 
   function dispensarInstalarPwa() {
     document.getElementById('pwaInstallSheet')?.classList.remove('open');
-    try {
-      localStorage.setItem(PWA_INSTALL_KEY, '1');
-    } catch (_) {}
+    marcarPwaVistoOuInstalado();
   }
 
   async function acaoPrincipalInstalarPwa() {
@@ -7402,8 +7436,9 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
         await promptEvent.prompt();
         const choice = await promptEvent.userChoice;
         if (choice && choice.outcome === 'accepted') {
+          marcarPwaVistoOuInstalado();
           document.getElementById('pwaInstallSheet')?.classList.remove('open');
-          mostrarToast('Instalando na tela inicial...');
+          mostrarToast('Instalando ACR Gestor na tela inicial...');
           atualizarBotaoPwaAjuda();
           return;
         }
@@ -7429,15 +7464,25 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
       const sheet = document.getElementById('pwaInstallSheet');
       if (sheet && sheet.classList.contains('open')) {
         renderizarConteudoPwa('native');
+        return;
+      }
+      if (!pwaEstaInstalado() && !pwaFoiDispensado()) {
+        if (pwaTimerFallback) {
+          clearTimeout(pwaTimerFallback);
+          pwaTimerFallback = null;
+        }
+        abrirModalInstalarPwa(false);
       }
     });
 
     window.addEventListener('appinstalled', () => {
       pwaDeferredPrompt = null;
+      if (pwaTimerFallback) {
+        clearTimeout(pwaTimerFallback);
+        pwaTimerFallback = null;
+      }
       document.getElementById('pwaInstallSheet')?.classList.remove('open');
-      try {
-        localStorage.setItem(PWA_INSTALL_KEY, '1');
-      } catch (_) {}
+      marcarPwaVistoOuInstalado();
       atualizarBotaoPwaAjuda();
       mostrarToast('ACR Gestor adicionado à tela inicial');
     });
@@ -7448,7 +7493,10 @@ LEIA-ME (Notas técnicas para Antigravity — ACR Gestor Frontend)
     atualizarBotaoPwaAjuda();
 
     if (!pwaEstaInstalado() && !pwaFoiDispensado()) {
-      setTimeout(() => abrirModalInstalarPwa(false), 900);
+      pwaTimerFallback = setTimeout(() => {
+        pwaTimerFallback = null;
+        abrirModalInstalarPwa(false);
+      }, 2200);
     }
   }
 

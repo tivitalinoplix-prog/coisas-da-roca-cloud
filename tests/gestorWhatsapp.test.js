@@ -344,3 +344,28 @@ test('gerarVCardContatos ignora telefones invalidos', () => {
   assert.ok(!vcf.includes('Curto'));
   assert.match(vcf, /FN:ACR - Kamylla/);
 });
+
+test('POST /api/gestor/campanha/revisar-antiban retorna HTTP 200 e decodificarEscPosParaTexto limpa ESC/GS', async () => {
+  const { decodificarEscPosParaTexto } = require('../src/routes/gestorWhatsappRoutes');
+  const bruto = '\x1b@\x1bE\x01COISAS DA ROCA\x1bE\x00\n1 KG PATINHO\n\x1dV\x42\x00';
+  const limpo = decodificarEscPosParaTexto(bruto);
+  assert.ok(limpo.includes('COISAS DA ROCA'));
+  assert.ok(limpo.includes('1 KG PATINHO'));
+  assert.ok(!limpo.includes('\x1b'));
+  assert.ok(!limpo.includes('\x1d'));
+
+  const { app } = criarServidorTeste();
+  await withServer(app, async (base) => {
+    const r = await fetch(`${base}/api/gestor/campanha/revisar-antiban`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mensagem: 'PROMOCAO IMPERDÍVEL DE PICANHA HOJE!!!', tema: 'churrasco', tom: 'amigavel' }),
+    });
+    assert.equal(r.status, 200);
+    const d = await r.json();
+    assert.equal(d.ok, true);
+    assert.ok(typeof d.mensagemSegura === 'string' && d.mensagemSegura.includes('{nome}'));
+    assert.equal(d.motor, 'regras-antiban');
+    assert.ok(['baixo', 'medio', 'alto'].includes(d.nivelRisco));
+  });
+});
