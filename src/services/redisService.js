@@ -2,14 +2,14 @@ const Redis = require('ioredis');
 
 const REDIS_URL = process.env.REDIS_URL || process.env.REDIS_PRIVATE_URL || '';
 
-const TTL_SESSAO_SEG = 24 * 60 * 60; // 24 horas
+const TTL_SESSAO_SEG = 36 * 60 * 60; // 36 horas (cobre pedidos feitos à noite)
 const TTL_BUFFER_SEG = 60; // 60 segundos
 const TTL_PAUSA_PADRAO_SEG = Number(process.env.PAUSA_HUMANA_MINUTOS || 30) * 60; // 30 minutos
 const TTL_DEDUP_SEG = 5 * 60; // 5 minutos
 const TTL_FALTAS_SEG = 24 * 60 * 60; // 24 horas
 const TTL_LID_MAP_SEG = 30 * 24 * 60 * 60; // 30 dias
 const TTL_VISION_PENDENTE_SEG = 10 * 60; // 10 minutos
-const TTL_PEDIDO_ATIVO_SEG = 12 * 60 * 60; // 12 horas
+const TTL_PEDIDO_ATIVO_SEG = 24 * 60 * 60; // 24 horas
 const TTL_LOCK_SEG = 30; // 30 segundos
 const TTL_GREETING_SEG = 26 * 60 * 60; // 26 horas (cobre dia civil BRT com margem)
 const TTL_OFERTA_RELAMPAGO_SEG = 12 * 60 * 60; // 12 horas
@@ -18,7 +18,7 @@ const TTL_ENCARTE_MONTAGEM_SEG = 10 * 60; // 10 minutos para enviar várias foto
 const TTL_DISPAROS_DIA_SEG = 48 * 60 * 60; // 48 horas
 const TTL_ABORTAR_CAMPANHA_SEG = 60 * 60; // 1 hora
 const TTL_CAMPANHA_CLIENTE_SEG = 24 * 60 * 60; // 24 horas
-const TTL_RESUMO_PENDENTE_SEG = 2 * 60 * 60; // 2 horas
+const TTL_RESUMO_PENDENTE_SEG = 24 * 60 * 60; // 24 horas
 const TTL_ENDERECO_CLIENTE_SEG = 90 * 24 * 60 * 60; // 90 dias
 const HISTORICO_MAX_TURNOS = 40;
 
