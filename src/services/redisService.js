@@ -625,19 +625,37 @@ async function liberarLockCampanhaProgramada() {
   return liberarLock('__campanha_programada__');
 }
 
+let ultimoWriteHeartbeatRedisMs = 0;
+const INTERVALO_SYNC_HEARTBEAT_REDIS_MS = 60 * 1000; // 1x por minuto no Redis (economia de ~97%)
+
 async function registrarHeartbeatImpressao(meta = {}) {
+  const agora = Date.now();
   const payload = {
     host: String(meta.host || 'DESKTOP-CAIXA'),
     printer: String(meta.printer || 'MP-100S TH'),
     version: String(meta.version || ''),
     ip: String(meta.ip || ''),
-    ultimoPingMs: Date.now(),
-    ultimoPingIso: new Date().toISOString(),
+    ultimoPingMs: agora,
+    ultimoPingIso: new Date(agora).toISOString(),
   };
-  return salvarJsonComTtl('monitor:impressora_heartbeat', payload, 24 * 60 * 60, 'impressora_heartbeat');
+  // Sempre atualiza memória local (zero custo e imune a limite do Upstash)
+  memCacheJson.set('monitor:impressora_heartbeat', {
+    dados: clonarValor(payload),
+    expiraEm: agora + 24 * 60 * 60 * 1000,
+    persistidoRedis: false,
+  });
+  if (agora - ultimoWriteHeartbeatRedisMs >= INTERVALO_SYNC_HEARTBEAT_REDIS_MS) {
+    ultimoWriteHeartbeatRedisMs = agora;
+    return salvarJsonComTtl('monitor:impressora_heartbeat', payload, 24 * 60 * 60, 'impressora_heartbeat');
+  }
+  return true;
 }
 
 async function obterHeartbeatImpressao() {
+  const local = memCacheJson.get('monitor:impressora_heartbeat');
+  if (local && local.expiraEm > Date.now() && local.dados) {
+    return clonarValor(local.dados);
+  }
   return obterJsonComTtl('monitor:impressora_heartbeat', 'impressora_heartbeat');
 }
 
