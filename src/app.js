@@ -935,20 +935,37 @@ async function buscarAliasesBidirecionaisLid(chaves = []) {
   }
 }
 
+function obterInicioJanelaPedidoBRT(agoraMs = Date.now()) {
+  // Permite pedidos deixados após o fechamento do dia anterior (19:00 BRT)
+  // sem misturar pedidos atendidos durante o expediente de ontem.
+  const agora = new Date(agoraMs);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(agora);
+  const y = Number(parts.find((p) => p.type === 'year')?.value);
+  const m = Number(parts.find((p) => p.type === 'month')?.value);
+  const d = Number(parts.find((p) => p.type === 'day')?.value);
+  // 19:00 BRT (UTC-3) de ontem = 22:00 UTC de ontem
+  return Date.UTC(y, m - 1, d - 1, 22, 0, 0, 0);
+}
+
 function filtrarHistoricoPedidoAtual(historico = [], ultimoPedidoImpressoEm = 0) {
   if (!Array.isArray(historico) || historico.length === 0) return [];
   const agora = Date.now();
-  const DOZE_HORAS_MS = 12 * 60 * 60 * 1000;
+  const JANELA_MAX_MS = 18 * 60 * 60 * 1000;
   const JANELA_EDICAO_POS_IMPRESSAO_MS = 10 * 60 * 1000; // 10 min p/ correções rápidas
-  const hojeBRT = new Date(agora).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  const inicioJanelaBRT = obterInicioJanelaPedidoBRT(agora);
 
-  // 1. Descarta mensagens antigas (> 12h ou de dia civil BRT anterior) para nunca puxar pedido de outro dia
+  // 1. Mantém mensagens de hoje (BRT) e encomendas deixadas após o fechamento de ontem (19h BRT),
+  // descartando pedidos antigos (> 18h ou do expediente anterior)
   let recentes = historico.filter((t) => {
     const ts = Number(t?.timestamp || 0);
     if (!ts) return true;
-    if (agora - ts > DOZE_HORAS_MS) return false;
-    const diaTurnoBRT = new Date(ts).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-    return diaTurnoBRT === hojeBRT;
+    if (agora - ts > JANELA_MAX_MS) return false;
+    return ts >= inicioJanelaBRT;
   });
 
   // 2. Se já houve pedido impresso há mais de 10 minutos e o cliente voltou a conversar, isola apenas a conversa nova
@@ -999,8 +1016,8 @@ async function buscarHistoricoParaEscutadora(chaveAlvo, chaveLidFallback = null)
         `SELECT nome_cliente, mensagem_cliente, resposta_ia, criado_em
          FROM conversas
          WHERE (cliente_telefone = $1 OR cliente_telefone = $2 OR cliente_telefone = $3)
-           AND criado_em >= NOW() - INTERVAL '12 hours'
-           AND criado_em >= (date_trunc('day', NOW() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo')
+           AND criado_em >= NOW() - INTERVAL '18 hours'
+           AND criado_em >= (((date_trunc('day', NOW() AT TIME ZONE 'America/Sao_Paulo') - INTERVAL '5 hours') AT TIME ZONE 'America/Sao_Paulo'))
          ORDER BY criado_em ASC
          LIMIT 20`,
         [String(chaveAlvo), cleanDigits || String(chaveAlvo), String(chaveLidFallback || chaveAlvo)]
