@@ -354,8 +354,10 @@ function iniciarRotinasAgendadas() {
     }
   }, { timezone: 'America/Sao_Paulo' });
 
-  // 6. Fila de Encartes / Campanhas Programadas Anti-Ban: checa a cada 1 minuto
-  cron.schedule('* * * * *', async () => {
+  // 6. Fila de Encartes / Campanhas Programadas Anti-Ban: checa a cada 5 minutos
+  // (antes era de 1 em 1 min, lendo o Redis mesmo sem campanha; disparo pode
+  // atrasar no máximo ~5 min em relação ao horário programado)
+  cron.schedule('*/5 * * * *', async () => {
     try {
       await processarCampanhaProgramadaTick();
     } catch (e) {

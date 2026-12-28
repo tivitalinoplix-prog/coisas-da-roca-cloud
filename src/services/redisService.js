@@ -626,7 +626,7 @@ async function liberarLockCampanhaProgramada() {
 }
 
 let ultimoWriteHeartbeatRedisMs = 0;
-const INTERVALO_SYNC_HEARTBEAT_REDIS_MS = 60 * 1000; // 1x por minuto no Redis (economia de ~97%)
+const INTERVALO_SYNC_HEARTBEAT_REDIS_MS = 5 * 60 * 1000; // 1x a cada 5 min no Redis (monitor checa de 5 em 5; alerta só após 20 min sem sinal)
 
 async function registrarHeartbeatImpressao(meta = {}) {
   const agora = Date.now();
@@ -1211,9 +1211,12 @@ async function isHashFigurinhaConfirmacao(sha256) {
 }
 
 let memPausaGlobal = true; // Padrão de segurança: inicia pausado até liberação explícita
+let memPausaGlobalLidaEmMs = 0; // cache de leitura: evita 1 GET no Redis por mensagem/cron
+const CACHE_PAUSA_GLOBAL_MS = 60 * 1000;
 
 async function definirPausaGlobal(pausado) {
   memPausaGlobal = Boolean(pausado);
+  memPausaGlobalLidaEmMs = Date.now(); // invalida/atualiza o cache na hora da gravação
   const valor = memPausaGlobal ? '1' : '0';
   if (isRedisConectado()) {
     try {
@@ -1227,9 +1230,15 @@ async function definirPausaGlobal(pausado) {
 
 async function obterPausaGlobal() {
   if (process.env.AUTOMACOES_PAUSADAS === 'true') return true;
+  // Cache de 60s: mudança feita fora deste processo vale em no máximo 1 min;
+  // mudança feita aqui (definirPausaGlobal) vale imediatamente.
+  if (memPausaGlobalLidaEmMs > 0 && Date.now() - memPausaGlobalLidaEmMs < CACHE_PAUSA_GLOBAL_MS) {
+    return memPausaGlobal;
+  }
   if (isRedisConectado()) {
     try {
       const val = await redisClient.get('config:automacao_pausada_global');
+      memPausaGlobalLidaEmMs = Date.now();
       if (val === '0') {
         memPausaGlobal = false;
         return false;

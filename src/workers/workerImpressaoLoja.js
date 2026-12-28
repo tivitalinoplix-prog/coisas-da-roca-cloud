@@ -19,6 +19,7 @@ const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY || '';
 const PRINTER_PORT = process.env.PRINTER_PORT || 'COM4';
 const PDV_FDB_PATH = process.env.PDV_FDB_PATH || 'C:\\DAM\\Dados\\pdv.fdb';
 const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS || '2500', 10);
+const POLL_INTERVAL_MAX_MS = parseInt(process.env.POLL_INTERVAL_MAX_MS || '30000', 10); // teto do backoff com fila vazia
 
 let isRunning = true;
 
@@ -125,7 +126,7 @@ async function cicloWorkerCaixa1() {
     // 1. Consome próximo job já travado atomicamente via SKIP LOCKED no servidor
     const data = await apiFetch('/api/impressao/proximo');
     const job = data?.job;
-    if (!job) return;
+    if (!job) return false; // fila vazia: chamador aplica backoff
 
     console.log(`[Caixa 1] Job #${job.id} (${job.pedido_id}) recebido. Verificando Tríplice Trava...`);
 
@@ -139,7 +140,7 @@ async function cicloWorkerCaixa1() {
           method: 'POST',
           body: JSON.stringify({ id: job.id, status: 'PENDENTE', erro: resultado.reason, adiadoPorPdv: true })
         });
-        return;
+        return true;
       }
 
       // Sucesso físico confirmado
@@ -159,13 +160,27 @@ async function cicloWorkerCaixa1() {
     // Queda momentânea de internet na loja não derruba o worker; retenta no próximo ciclo
     console.warn(`[Caixa 1] Aguardando reconexão com nuvem: ${netErr.message}`);
   }
+  return true;
 }
 
 async function iniciar() {
   console.log('Worker PDV Caixa 1 iniciado (Modo Outbound + Tríplice Trava).');
+  let ciclosVaziosSeguidos = 0;
   while (isRunning) {
-    await cicloWorkerCaixa1();
-    await new Promise(r => setTimeout(r, POLL_INTERVAL_MS));
+    const teveJob = await cicloWorkerCaixa1();
+    if (teveJob) {
+      ciclosVaziosSeguidos = 0;
+    } else {
+      ciclosVaziosSeguidos += 1;
+    }
+    // Backoff com fila vazia: 2,5s -> 5s -> 10s -> 20s -> 30s (teto).
+    // Economiza banda/comandos de madrugada e em horário morto; assim que
+    // aparece job, volta ao ritmo rápido. Pior caso: primeiro pedido após
+    // longo período vazio espera até ~30s para ser percebido.
+    const esperaMs = teveJob
+      ? POLL_INTERVAL_MS
+      : Math.min(POLL_INTERVAL_MAX_MS, POLL_INTERVAL_MS * Math.pow(2, Math.min(ciclosVaziosSeguidos, 4)));
+    await new Promise(r => setTimeout(r, esperaMs));
   }
 }
 
