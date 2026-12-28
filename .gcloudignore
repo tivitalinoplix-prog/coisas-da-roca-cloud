@@ -1,0 +1,11 @@
+.git/
+.github/
+.vscode/
+.env
+.env.*
+!.env.example
+data/
+tests/
+*.log
+*.zip
+# Mantem node_modules/ para deploy Cloud Run Starter Tier (--no-build)
