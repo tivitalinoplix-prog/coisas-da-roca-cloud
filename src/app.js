@@ -281,7 +281,7 @@ function autenticarWorkerInterno(req, res, next) {
 const mensagensEnviadasPeloBot = new Set();
 const timersDebounceLocais = new Map();
 
-let pausaGlobalMemoria = true; // TRAVA FORTE: inicia sempre pausado até reativação explícita
+let pausaGlobalMemoria = process.env.AUTOMACOES_PAUSADAS !== 'false'; // Ativo quando AUTOMACOES_PAUSADAS=false; senão inicia pausado por segurança
 
 function isAutomacaoPausadaGlobal() {
   return pausaGlobalMemoria || process.env.AUTOMACOES_PAUSADAS === 'true';

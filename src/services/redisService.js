@@ -1210,7 +1210,7 @@ async function isHashFigurinhaConfirmacao(sha256) {
   return false;
 }
 
-let memPausaGlobal = true; // Padrão de segurança: inicia pausado até liberação explícita
+let memPausaGlobal = process.env.AUTOMACOES_PAUSADAS !== 'false'; // Ativo quando AUTOMACOES_PAUSADAS=false; senão inicia pausado por segurança
 let memPausaGlobalLidaEmMs = 0; // cache de leitura: evita 1 GET no Redis por mensagem/cron
 const CACHE_PAUSA_GLOBAL_MS = 60 * 1000;
 
